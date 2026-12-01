@@ -378,7 +378,7 @@ function unlockAudio() {
       actx = new AC();
       if (navigator.audioSession) navigator.audioSession.type = 'ambient';
     }
-    if (actx.state === 'suspended') actx.resume();
+    if (actx.state !== 'running') actx.resume().catch(() => { });
   } catch (e) { }
 }
 // iOS Safari has no vibrate(). Toggling a switch-style checkbox fires the system haptic tick,
@@ -404,8 +404,8 @@ function haptic(gesture) {
   if (navigator.vibrate) { lastBuzz = now; try { navigator.vibrate(8); } catch (e) { } }
   else if (gesture) { lastBuzz = now; iosTick(); }
 }
-function pop() {
-  if (!fxOn) return;
+function pop(force) {
+  if (!fxOn && !force) return;
   haptic();
   if (!actx || actx.state !== 'running') return;
   const now = actx.currentTime;
@@ -558,7 +558,7 @@ function update(dt) {
 
 // ---------- drawing ----------
 let buttons = [];
-function button(x, y, w, h, fn) { buttons.push({ x, y, w, h, fn }); }
+function button(x, y, w, h, fn, hold) { buttons.push({ x, y, w, h, fn, hold }); }
 
 function drawBlock(x, y, s, hex) {
   ctx.fillStyle = shade(hex, -0.28);
@@ -896,7 +896,7 @@ function drawHeader() {
   } else {
     ctx.beginPath(); ctx.moveTo(sx + 27, 25); ctx.lineTo(sx + 36, 37); ctx.moveTo(sx + 36, 25); ctx.lineTo(sx + 27, 37); ctx.stroke();
   }
-  button(sx, 10, 42, 42, () => { fxOn = !fxOn; try { localStorage.setItem('crumbcrew.fx', fxOn ? '1' : '0'); } catch (e) { } if (fxOn) pop(); });
+  button(sx, 10, 42, 42, () => { fxOn = !fxOn; try { localStorage.setItem('crumbcrew.fx', fxOn ? '1' : '0'); } catch (e) { } if (fxOn) pop(true); }, openDiag);
 
   // speed
   ctx.fillStyle = curSpeed() === 2 ? '#f28c28' : '#6b4a35';
@@ -1049,18 +1049,83 @@ function render() {
   drawGate();
 }
 
+// ---------- sound & haptics check (long-press the speaker button) ----------
+function openDiag() {
+  if (document.getElementById('diag')) return;
+  const d = document.createElement('div');
+  d.id = 'diag';
+  d.style.cssText = 'position:fixed;inset:0;background:rgba(20,12,8,.8);display:flex;align-items:center;justify-content:center;z-index:9;font:15px system-ui,sans-serif;color:#2a1a12';
+  d.innerHTML = `<div style="background:#f6e6d2;border-radius:20px;padding:18px;width:min(340px,90vw);box-sizing:border-box">
+    <div style="font-weight:900;font-size:19px;margin-bottom:8px">Sound &amp; haptics check</div>
+    <pre id="dinfo" style="white-space:pre-wrap;font:12px ui-monospace,monospace;background:#fff;border-radius:10px;padding:8px;margin:0 0 10px"></pre>
+    <button data-a="pop">1. Play pop</button>
+    <button data-a="hA">2. Haptic (hidden switch)</button>
+    <button data-a="hB">3. Haptic (offscreen switch)</button>
+    <label style="display:flex;align-items:center;gap:10px;margin:8px 0">4. Tap this switch yourself: <input type="checkbox" switch style="transform:scale(1.4)"></label>
+    <button data-a="fx">Sound + haptics: <b id="dfx"></b></button>
+    <button data-a="close" style="background:#6b4a35">Close</button>
+  </div>`;
+  d.querySelectorAll('button').forEach(b => b.style.cssText = 'display:block;width:100%;margin:6px 0;padding:11px;border:0;border-radius:12px;background:#2f6fd0;color:#fff;font:700 15px system-ui;' + (b.style.cssText || ''));
+  d.querySelector('[data-a=close]').style.background = '#6b4a35';
+  const info = () => {
+    const m = navigator.userAgent.match(/OS (\d+)_(\d+)/);
+    d.querySelector('#dinfo').textContent =
+      `iOS: ${m ? m[1] + '.' + m[2] : 'not iOS'}\n` +
+      `sound+haptics setting: ${fxOn ? 'ON' : 'OFF'}\n` +
+      `audio: ${actx ? actx.state : 'not started'}\n` +
+      `audio session: ${navigator.audioSession ? navigator.audioSession.type : 'n/a'}\n` +
+      `vibrate(): ${'vibrate' in navigator ? 'yes' : 'no'}\n` +
+      `log: ${diagLog.slice(-3).join(' | ') || '-'}`;
+    d.querySelector('#dfx').textContent = fxOn ? 'ON' : 'OFF';
+  };
+  d.addEventListener('click', e => {
+    const a = e.target.closest('button') && e.target.closest('button').dataset.a;
+    if (!a) return;
+    if (a === 'close') { d.remove(); return; }
+    if (a === 'pop') { unlockAudio(); setTimeout(() => { pop(true); diagLog.push('pop:' + (actx ? actx.state : 'none')); info(); }, 60); }
+    if (a === 'hA') { iosTick(); diagLog.push('A fired'); }
+    if (a === 'hB') { iosTickVisible(); diagLog.push('B fired'); }
+    if (a === 'fx') { fxOn = !fxOn; try { localStorage.setItem('crumbcrew.fx', fxOn ? '1' : '0'); } catch (err) { } }
+    info();
+  });
+  document.body.appendChild(d);
+  info();
+}
+const diagLog = [];
+function iosTickVisible() {
+  try {
+    const label = document.createElement('label');
+    label.style.cssText = 'position:fixed;left:-200px;top:0;opacity:0.01';
+    const input = document.createElement('input');
+    input.type = 'checkbox'; input.setAttribute('switch', '');
+    label.appendChild(input);
+    document.body.appendChild(label);
+    label.click();
+    setTimeout(() => label.remove(), 300);
+  } catch (e) { }
+}
+
 // ---------- input ----------
+let held = null;
+function fireHaptic() { if (hapticPending) { hapticPending = false; haptic(true); } }
 cv.addEventListener('pointerup', () => {
-  if (hapticPending) { hapticPending = false; haptic(true); }
+  unlockAudio();
+  if (held) { clearTimeout(held.timer); if (!held.long) held.b.fn(); held = null; }
 });
-cv.addEventListener('pointercancel', () => { hapticPending = false; });
+cv.addEventListener('touchend', () => { unlockAudio(); });
+cv.addEventListener('click', () => { unlockAudio(); fireHaptic(); });
+cv.addEventListener('pointercancel', () => { hapticPending = false; if (held) { clearTimeout(held.timer); held = null; } });
 cv.addEventListener('pointerdown', e => {
   unlockAudio();
   const x = (e.clientX - ox) / scale, y = (e.clientY - oy) / scale;
   // overlay buttons were pushed last, so check from the end
   for (let i = buttons.length - 1; i >= 0; i--) {
     const b = buttons[i];
-    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) { b.fn(); break; }
+    if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
+      if (b.hold) { const h = { b, long: false }; h.timer = setTimeout(() => { h.long = true; b.hold(); }, 600); held = h; }
+      else b.fn();
+      break;
+    }
   }
 });
 
