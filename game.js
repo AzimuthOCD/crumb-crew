@@ -382,6 +382,27 @@ function pop() {
   n.start(now);
 }
 
+// ---------- new-version check ----------
+let updateReady = false, baseline = null;
+async function fetchVersion() {
+  const t = Date.now();
+  const parts = await Promise.all(['index.html', 'levels.js', 'game.js'].map(f =>
+    fetch(`${f}?check=${t}`, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })));
+  return parts.join('\u0000');
+}
+async function checkForUpdate() {
+  if (updateReady || location.protocol === 'file:') return;
+  try {
+    const now = await fetchVersion();
+    if (baseline === null) baseline = now;
+    else if (now !== baseline) updateReady = true;
+  } catch (e) { }
+}
+function applyUpdate() { location.replace(location.pathname + '?v=' + Date.now()); }
+checkForUpdate();
+setInterval(checkForUpdate, 90000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+
 // ---------- update ----------
 function update(dt) {
   const gdt = dt * curSpeed();
@@ -812,6 +833,25 @@ function drawHeader() {
   button(VW - 70, 10, 56, 42, () => { if (autoFast) { autoFast = false; speed = 1; } else speed = speed === 2 ? 1 : 2; try { localStorage.setItem('crumbcrew.speed', String(speed)); } catch (e) { } });
 }
 
+function drawUpdateButton() {
+  if (!updateReady) return;
+  const w = 150, h = 34, x = (VW - w) / 2, y = 56;
+  const pulse = 1 + Math.sin(performance.now() / 260) * 0.04;
+  ctx.save();
+  ctx.translate(VW / 2, y + h / 2); ctx.scale(pulse, pulse); ctx.translate(-VW / 2, -(y + h / 2));
+  ctx.fillStyle = '#1d130e';
+  rrect(x, y + 4, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = '#5dbb4c';
+  rrect(x, y, w, h, h / 2); ctx.fill();
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(x + 22, y + h / 2, 7, -Math.PI * 0.2, Math.PI * 1.45); ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.moveTo(x + 28, y + 8); ctx.lineTo(x + 30, y + 16); ctx.lineTo(x + 23, y + 13); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  numText('Update ready', VW / 2 + 12, y + h / 2, 15);
+  button(x, y, w, h, applyUpdate);
+}
+
 function drawFx() {
   for (const f of fx) {
     const t = f.t / f.life;
@@ -885,6 +925,7 @@ function render() {
   for (const a of ants) drawAnt(a);
   drawFx();
   drawOverlay();
+  drawUpdateButton();
 }
 
 // ---------- input ----------
@@ -911,4 +952,4 @@ startLevel(level);
 requestAnimationFrame(frame);
 
 // test hook
-window.__cc = { get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
+window.__cc = { showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };

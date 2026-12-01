@@ -13,7 +13,13 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<script src="levels.js"></script>
-<script src="game.js"></script>
+<script>
+  // Load scripts with a cache-busting stamp so a reload always gets the newest version.
+  (function () {
+    var v = Date.now();
+    function load(src, next) { var s = document.createElement('script'); s.src = src + '?v=' + v; s.onload = next; document.body.appendChild(s); }
+    load('levels.js', function () { load('game.js'); });
+  })();
+</script>
 </body>
 </html>
