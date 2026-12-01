@@ -283,7 +283,7 @@ function extCenter(e) {
 // Regular slots, plus one dashed extra slot after them.
 function baseSlots() {
   if (window.__slots) return window.__slots;
-  return kid ? 5 : (level < 8 ? 5 : level < 150 ? 4 : 3);
+  return kid ? 5 : (level < 8 ? 5 : 4);
 }
 function slotPos(i) {
   const n = baseSlots() + 1;
@@ -327,9 +327,18 @@ function takeTile(t) {
     for (let k = 0; k < g.length; k++) if (slots[i + k]) { ok = false; break; }
     if (ok) { startI = i; break; }
   }
+  if (startI < 0) {
+    // Linked tiles must sit side by side: slide the occupied slots left to open a run.
+    const kept = slots.slice(0, n).filter(Boolean);
+    for (let i = 0; i < n; i++) {
+      const sl = kept[i] || null;
+      if (sl) { const from = slots.indexOf(sl); if (from !== i) sl.slide = (from - i) * (SLOT.s + SLOT.gap); }
+      slots[i] = sl;
+    }
+    startI = kept.length;
+  }
   const idxs = [];
-  if (startI >= 0) for (let k = 0; k < g.length; k++) idxs.push(startI + k);
-  else for (let i = 0; i < n && idxs.length < g.length; i++) if (!slots[i]) idxs.push(i);
+  for (let k = 0; k < g.length; k++) idxs.push(startI + k);
   g.forEach((m, k) => {
     const p = tilePos(m);
     slots[idxs[k]] = {
@@ -358,6 +367,7 @@ function rescue() {
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i];
     if (!s || s.sent >= s.total || !s.blocked) continue;
+    if (s.gid) for (const o of slots) if (o && o !== s && o.gid === s.gid) o.gid = 0; // partner may clear alone now
     let ci = 0;
     for (let c = 1; c < 4; c++) if (lv.cols[c].length < lv.cols[ci].length) ci = c;
     lv.cols[ci].unshift({ id: tileId++, color: s.color, total: s.total - s.done, gid: 0, lock: null, col: ci, ry: -1 });
@@ -485,6 +495,7 @@ function update(dt) {
     const s = slots[i];
     if (!s) continue;
     s.anim = Math.min(1, s.anim + dt * 4);
+    if (s.slide) s.slide = Math.abs(s.slide) < 0.5 ? 0 : s.slide * Math.exp(-dt * 14);
     if (s.anim < 1) continue;
     if (s.sent < s.total) {
       s.cool -= gdt;
@@ -494,6 +505,7 @@ function update(dt) {
         else { s.blocked = true; s.cool = 0.2; }
       }
     } else if (s.done >= s.total) {
+      if (s.gid && slots.some(o => o && o !== s && o.gid === s.gid && o.done < o.total)) continue;
       s.leave += dt * 5;
       if (s.leave >= 1) {
         fx.push({ kind: 'pop', x: slotPos(i).x + SLOT.s / 2, y: SLOT.y + SLOT.s / 2, color: s.color, t: 0, life: 0.45 });
@@ -555,7 +567,7 @@ function update(dt) {
 
   // stuck?
   let stuck = ants.length === 0 && flyKeys.length === 0;
-  if (stuck) for (const s of slots) if (s && (s.anim < 1 || !s.blocked || s.leave > 0)) { stuck = false; break; }
+  if (stuck) for (const s of slots) if (s && (s.anim < 1 || (!s.blocked && s.done < s.total) || s.leave > 0)) { stuck = false; break; }
   if (stuck) for (const col of lv.cols) for (const t of col) if (t.opening) stuck = false;
   if (stuck) {
     const free = freeSlots();
@@ -765,9 +777,15 @@ function drawSlots() {
   for (let i = 0; i < baseSlots(); i++) {
     const a = slots[i], b = slots[i + 1];
     if (a && b && a.gid && a.gid === b.gid && a.anim >= 1 && b.anim >= 1) {
-      const p = slotPos(i);
-      ctx.fillStyle = shade(a.color, -0.2);
-      rrect(p.x + SLOT.s / 2, p.y + SLOT.s / 2 - 7, SLOT.s + SLOT.gap, 12, 6); ctx.fill();
+      const p = slotPos(i), q = slotPos(i + 1);
+      const x1 = p.x + SLOT.s / 2 + (a.slide || 0), x2 = q.x + SLOT.s / 2 + (b.slide || 0), y = p.y + SLOT.s / 2;
+      ctx.globalAlpha = 1 - Math.max(a.leave, b.leave);
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = UI.soilDeep; ctx.lineWidth = 16;
+      ctx.beginPath(); ctx.moveTo(x1, y + 3); ctx.lineTo(x2, y + 3); ctx.stroke();
+      ctx.strokeStyle = a.color; ctx.lineWidth = 11;
+      ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
+      ctx.globalAlpha = 1;
     }
   }
   for (let i = 0; i <= baseSlots(); i++) {
@@ -793,7 +811,7 @@ function drawSlots() {
     if (!s) continue;
     const t = ease(s.anim);
     const sc = 1 - ease(s.leave) * 0.6;
-    const x = lerp(s.fromX - SLOT.s / 2, p.x, t);
+    const x = lerp(s.fromX - SLOT.s / 2, p.x, t) + (s.slide || 0);
     const y = lerp(s.fromY - SLOT.s / 2, p.y, t) - Math.sin(t * Math.PI) * 40;
     ctx.save();
     ctx.translate(x + SLOT.s / 2, y + SLOT.s / 2);
