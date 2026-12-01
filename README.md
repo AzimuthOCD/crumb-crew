@@ -5,5 +5,8 @@ A little ant-hauling puzzle. Tap a numbered tile to send a crew of that color ou
 - Linked tiles go together and need that many free slots.
 - Padlocked tiles open when an ant carries off the block with the matching key.
 - The dashed slot is a one-time extra slot per level.
+- Once every tile has left the tray, the game switches to 2x speed for the rest of the level.
+
+200 levels: Glocks, the Stealth Arms Platypus, an agent platypus, VMI, range gear, mental health, and azimuth/compass designs, each in several color and background variants. Designs live in `levels.js`.
 
 Plain HTML + canvas, no build step. Open `index.html` or visit the GitHub Pages site.

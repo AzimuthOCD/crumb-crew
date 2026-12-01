@@ -64,79 +64,6 @@ const PAL = {
 const KEYS = { ruby: '#ff3b5c', jade: '#22c77a', gold: '#ffb000', violet: '#a35cff' };
 const KEY_ORDER = ['gold', 'jade', 'ruby', 'violet'];
 
-// ---------- pictures (original pixel art, painted procedurally) ----------
-function art(W, H, fn) {
-  const g = new Array(W * H).fill(null);
-  const P = {
-    set(x, y, c) { if (x >= 0 && y >= 0 && x < W && y < H) g[y * W + x] = c; },
-    fill(pred, c) { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (pred(x, y)) g[y * W + x] = c; },
-    pts(list, c) { for (const [x, y] of list) P.set(x, y, c); }
-  };
-  fn(P);
-  return { W, H, g };
-}
-const PICS = [
-  { name: 'Toadstool', make: () => art(20, 20, P => {
-    P.fill(() => true, 'sky');
-    P.fill((x, y) => y >= 16, 'grass');
-    P.pts([[2, 2], [3, 2], [4, 2], [3, 1], [15, 1], [16, 1], [17, 1], [16, 0]], 'white');
-    P.fill((x, y) => { const dx = (x - 9.5) / 8.6, dy = (y - 8.6) / 6.2; return y <= 8 && dx * dx + dy * dy <= 1; }, 'red');
-    P.pts([[5, 6], [6, 6], [5, 7], [9, 4], [10, 4], [9, 5], [10, 5], [14, 6], [14, 7], [13, 7], [7, 8], [12, 8]], 'white');
-    P.fill((x, y) => x >= 8 && x <= 11 && y >= 9 && y <= 15, 'cream');
-    P.pts([[2, 15], [3, 14], [3, 15], [16, 15], [17, 14], [17, 15], [13, 15]], 'grass');
-  }) },
-  { name: 'Sailboat', make: () => art(20, 20, P => {
-    P.fill(() => true, 'sky');
-    P.fill((x, y) => (x - 15.5) ** 2 + (y - 3.5) ** 2 <= 7, 'yellow');
-    P.fill((x, y) => y >= 14, 'blue');
-    P.fill((x, y) => (y === 15 && x % 5 === 1) || (y === 17 && x % 6 === 3) || (y === 19 && x % 5 === 3), 'white');
-    P.fill((x, y) => x === 9 && y >= 2 && y <= 11, 'brown');
-    P.fill((x, y) => y >= 3 && y <= 11 && x < 9 && x >= 9 - Math.floor((y - 2) * 0.75), 'white');
-    P.fill((x, y) => y >= 4 && y <= 11 && x > 9 && x <= 9 + Math.floor((y - 3) * 0.55), 'red');
-    P.fill((x, y) => y >= 12 && y <= 14 && x >= 3 + (y - 12) && x <= 16 - (y - 12), 'brown');
-  }) },
-  { name: 'Cactus', make: () => art(20, 20, P => {
-    P.fill((x, y) => true, 'sky');
-    P.fill((x, y) => y < 4 || (y < 6 && (x + y) % 3 !== 0 && y < 5), 'orange');
-    P.fill((x, y) => y >= 16, 'sand');
-    P.pts([[3, 16], [4, 16], [3, 17], [15, 17], [16, 17], [16, 16]], 'grey');
-    P.fill((x, y) => x >= 9 && x <= 11 && y >= 4 && y <= 16, 'green');
-    P.fill((x, y) => (x >= 5 && x <= 6 && y >= 8 && y <= 13) || (y >= 12 && y <= 13 && x >= 5 && x <= 9), 'green');
-    P.fill((x, y) => (x >= 14 && x <= 15 && y >= 6 && y <= 11) || (y >= 10 && y <= 11 && x >= 11 && x <= 15), 'green');
-    P.pts([[10, 3], [9, 3], [11, 3], [10, 2]], 'pink');
-  }) },
-  { name: 'Rocket', make: () => art(20, 20, P => {
-    P.fill(() => true, 'navy');
-    P.pts([[2, 2], [16, 1], [5, 9], [17, 7], [14, 13], [1, 12], [18, 17], [6, 4], [12, 18]], 'white');
-    P.fill((x, y) => (x - 3.5) ** 2 + (y - 16.5) ** 2 <= 6.5, 'purple');
-    P.fill((x, y) => x >= 8 && x <= 11 && y >= 5 && y <= 14, 'grey');
-    P.fill((x, y) => (y === 2 && x >= 9 && x <= 10) || (y >= 3 && y <= 4 && x >= 8 && x <= 11), 'red');
-    P.pts([[9, 7], [10, 7], [9, 8], [10, 8]], 'sky');
-    P.fill((x, y) => ((x >= 6 && x <= 7) || (x >= 12 && x <= 13)) && y >= 11 && y <= 14 && !((x === 6 || x === 13) && y === 11), 'red');
-    P.fill((x, y) => x >= 8 && x <= 11 && y >= 15 && y <= 17, 'orange');
-    P.fill((x, y) => (x >= 9 && x <= 10 && y >= 15 && y <= 16), 'yellow');
-    P.pts([[9, 18], [10, 18]], 'orange');
-  }) },
-  { name: 'Strawberry', make: () => art(20, 20, P => {
-    P.fill(() => true, 'cream');
-    P.fill((x, y) => { if (y < 6 || y > 17) return false; const hw = y <= 10 ? 7 : 7 - (y - 10) * 0.9; return Math.abs(x - 9.5) <= hw; }, 'red');
-    P.fill((x, y) => y > 6 && y < 17 && (x * 3 + y * 2) % 7 === 0 && Math.abs(x - 9.5) <= (y <= 10 ? 6 : 6 - (y - 10) * 0.9), 'yellow');
-    P.fill((x, y) => (y === 5 && x >= 5 && x <= 14) || (y === 4 && [6, 7, 9, 10, 12, 13].includes(x)) || (y === 6 && x >= 7 && x <= 12), 'green');
-    P.fill((x, y) => x >= 9 && x <= 10 && y >= 1 && y <= 3, 'brown');
-  }) },
-  { name: 'Reef Fish', make: () => art(20, 20, P => {
-    P.fill(() => true, 'teal');
-    P.fill((x, y) => y >= 18, 'sand');
-    P.fill((x, y) => y >= 10 && y < 18 && x === 2 + ((y >> 1) % 2), 'green');
-    P.fill((x, y) => y >= 12 && y < 18 && x === 17 + ((y >> 1) % 2), 'green');
-    P.fill((x, y) => ((x - 8.5) / 6.2) ** 2 + ((y - 9.5) / 4.2) ** 2 <= 1, 'orange');
-    P.fill((x, y) => x >= 14 && x <= 17 && Math.abs(y - 9.5) <= (x - 13) * 0.9, 'orange');
-    P.fill((x, y) => (x === 8 || x === 12) && ((x - 8.5) / 6.2) ** 2 + ((y - 9.5) / 4.2) ** 2 <= 1, 'white');
-    P.pts([[4, 8]], 'dark');
-    P.pts([[5, 3], [6, 1], [3, 4], [12, 2]], 'white');
-  }) },
-];
-
 // ---------- layout ----------
 const BOARD = { x: 20, y: 64, size: 360 };
 const HOLE = { x: 200, y: 452 };
@@ -213,13 +140,13 @@ function exposedColors(lv) {
 // ---------- level generation ----------
 let tileId = 1;
 function buildLevel(L) {
-  const pic = PICS[L % PICS.length];
-  const a = pic.make();
   const rnd = mulberry32(L * 7919 + 13);
+  const a = window.CC_LEVELS.makeLevel(L, rnd);
   const W = a.W, H = a.H, EW = W + 2, EH = H + 2;
   const cs = BOARD.size / Math.max(EW, EH);
   const lv = {
-    L, name: pic.name, W, H, EW, EH, cs,
+    L, name: a.name, W, H, EW, EH, cs,
+    bx: BOARD.x + (BOARD.size - EW * cs) / 2, by: BOARD.y + (BOARD.size - EH * cs) / 2,
     start: (EH - 1) * EW + (EW >> 1),
     cells: a.g.slice(), keys: new Map(), total: a.g.filter(c => c !== null).length
   };
@@ -227,7 +154,7 @@ function buildLevel(L) {
 
   // Peel the picture in a playable order to decide the tile sequence.
   const sim = { W, H, EW, EH, start: lv.start, cells: a.g.slice() };
-  const minC = 6, maxC = Math.min(34, 12 + L * 2);
+  const minC = 6, maxC = Math.min(40, 12 + Math.floor(L / 5));
   const chunks = [];
   let left = lv.total;
   while (left > 0) {
@@ -263,7 +190,7 @@ function buildLevel(L) {
   }
 
   // Locks and keys.
-  const nLocks = Math.min(3, Math.floor(L / 2));
+  const nLocks = L < 4 ? 0 : Math.min(3, 1 + Math.floor(L / 45));
   const used = new Set();
   for (let j = 0; j < nLocks; j++) {
     let i = Math.floor(chunks.length * (0.08 + 0.3 * rnd()));
@@ -280,7 +207,7 @@ function buildLevel(L) {
   }
 
   // Linked pairs.
-  const linkP = Math.min(0.4, 0.12 + 0.05 * L);
+  const linkP = Math.min(0.4, 0.12 + 0.003 * L);
   let gid = 1;
   if (L > 0) {
     const maxRows = Math.max(...cols.map(c => c.length));
@@ -301,7 +228,7 @@ function buildLevel(L) {
 }
 
 // ---------- game state ----------
-let lv, slots, ants, claimed, state, extraOpen, stuckT, winT, fx, speed = 1, flyKeys, confetti;
+let lv, slots, ants, claimed, state, extraOpen, stuckT, winT, fx, speed = 1, flyKeys, confetti, autoFast = false;
 let level = 0;
 try { level = parseInt(localStorage.getItem('crumbcrew.level') || '0', 10) || 0; } catch (e) { }
 try { speed = localStorage.getItem('crumbcrew.speed') === '2' ? 2 : 1; } catch (e) { }
@@ -312,15 +239,16 @@ function startLevel(L) {
   lv = buildLevel(L);
   slots = new Array(SLOT.n).fill(null);
   ants = []; claimed = new Set(); state = 'play'; extraOpen = false;
-  stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = [];
+  stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = []; autoFast = false;
 }
 
 function extCenter(e) {
   const { EW, cs } = lv;
-  return { x: BOARD.x + ((e % EW) + 0.5) * cs, y: BOARD.y + (((e / EW) | 0) + 0.5) * cs };
+  return { x: lv.bx + ((e % EW) + 0.5) * cs, y: lv.by + (((e / EW) | 0) + 0.5) * cs };
 }
 function slotPos(i) { return { x: SLOT.x0 + i * (SLOT.s + SLOT.gap), y: SLOT.y }; }
 function tilePos(t) { return { x: TRAY.x0 + t.col * (TRAY.s + TRAY.gapX), y: TRAY.y + t.ry * (TRAY.s + TRAY.gapY) }; }
+function curSpeed() { return autoFast ? 2 : speed; }
 function slotCount() { return extraOpen ? SLOT.n : SLOT.n - 1; }
 function freeSlots() { let n = 0; for (let i = 0; i < slotCount(); i++) if (!slots[i]) n++; return n; }
 
@@ -376,7 +304,7 @@ function unlock(key, fromCell) {
     t.opening = 0.001;
     const px = fromCell % lv.W, py = (fromCell / lv.W) | 0;
     const p = tilePos(t);
-    flyKeys.push({ key, x0: BOARD.x + (px + 1.5) * lv.cs, y0: BOARD.y + (py + 1.5) * lv.cs, x1: p.x + TRAY.s / 2, y1: p.y + TRAY.s / 2, t: 0, tile: t });
+    flyKeys.push({ key, x0: lv.bx + (px + 1.5) * lv.cs, y0: lv.by + (py + 1.5) * lv.cs, x1: p.x + TRAY.s / 2, y1: p.y + TRAY.s / 2, t: 0, tile: t });
     return;
   }
 }
@@ -393,7 +321,7 @@ function spawnAnt(slot, f) {
 
 // ---------- update ----------
 function update(dt) {
-  const gdt = dt * speed;
+  const gdt = dt * curSpeed();
   for (const f of fx) f.t += dt;
   fx = fx.filter(f => f.t < f.life);
   for (const c of confetti) { c.vy += 500 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.r += c.vr * dt; }
@@ -410,6 +338,7 @@ function update(dt) {
   flyKeys = flyKeys.filter(k => k.t < 1);
 
   if (state !== 'play') return;
+  if (!autoFast && lv.cols.every(c => c.every(t => t.lock))) autoFast = true;
 
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i];
@@ -426,7 +355,7 @@ function update(dt) {
     } else if (s.done >= s.total) {
       s.leave += dt * 5;
       if (s.leave >= 1) {
-        fx.push({ kind: 'pop', x: slotPos(i).x + SLOT.s / 2, y: SLOT.y + SLOT.s / 2, color: PAL[s.color], t: 0, life: 0.45 });
+        fx.push({ kind: 'pop', x: slotPos(i).x + SLOT.s / 2, y: SLOT.y + SLOT.s / 2, color: s.color, t: 0, life: 0.45 });
         slots[i] = null;
       }
     }
@@ -583,12 +512,12 @@ function drawTileFace(x, y, s, hex, label, alpha) {
 }
 
 function drawAnt(a) {
-  const hex = PAL[a.color];
+  const hex = a.color;
   ctx.save();
   ctx.translate(a.x, a.y);
   ctx.rotate(a.ang);
   const k = 1.1;
-  ctx.scale(1.15, 1.15);
+  const as = Math.max(0.8, Math.min(1.25, lv.cs / 16.4 * 1.15)); ctx.scale(as, as);
   // legs
   ctx.strokeStyle = shade(hex, -0.5);
   ctx.lineWidth = 1.2;
@@ -625,33 +554,33 @@ function drawAnt(a) {
 }
 
 function drawBoard() {
-  const { cs, W, H } = lv;
+  const { cs, W, H, bx, by, EW, EH } = lv;
+  const fw = EW * cs, fh = EH * cs;
   // frame
   ctx.fillStyle = '#1d130e';
-  rrect(BOARD.x - 6, BOARD.y - 4, BOARD.size + 12, BOARD.size + 14, 22); ctx.fill();
+  rrect(bx - 6, by - 4, fw + 12, fh + 14, 22); ctx.fill();
   ctx.fillStyle = '#6b4a35';
-  rrect(BOARD.x - 6, BOARD.y - 6, BOARD.size + 12, BOARD.size + 12, 22); ctx.fill();
+  rrect(bx - 6, by - 6, fw + 12, fh + 12, 22); ctx.fill();
   ctx.fillStyle = '#4d3426';
-  rrect(BOARD.x + cs * 0.5, BOARD.y + cs * 0.5, BOARD.size - cs, BOARD.size - cs, 10); ctx.fill();
+  rrect(bx + cs * 0.5, by + cs * 0.5, fw - cs, fh - cs, 10); ctx.fill();
   // grain dots on frame
   ctx.fillStyle = 'rgba(0,0,0,.12)';
   for (let i = 0; i < 40; i++) {
     const t = (i * 37) % 100 / 100;
     const side = i % 4;
-    const p = t * BOARD.size;
-    const x = side === 0 ? BOARD.x + p : side === 1 ? BOARD.x + BOARD.size - 4 : side === 2 ? BOARD.x + p : BOARD.x;
-    const y = side === 0 ? BOARD.y - 2 : side === 1 ? BOARD.y + p : side === 2 ? BOARD.y + BOARD.size - 4 : BOARD.y + p;
+    const x = side === 0 || side === 2 ? bx + t * fw : side === 1 ? bx + fw - 4 : bx;
+    const y = side === 0 ? by - 2 : side === 2 ? by + fh - 4 : by + t * fh;
     ctx.fillRect(x, y, 6, 2);
   }
   // blocks
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const c = lv.cells[y * W + x];
     if (c === null) continue;
-    drawBlock(BOARD.x + (x + 1) * cs, BOARD.y + (y + 1) * cs, cs, PAL[c]);
+    drawBlock(bx + (x + 1) * cs, by + (y + 1) * cs, cs, c);
   }
   for (const [cell, key] of lv.keys) {
     const x = cell % W, y = (cell / W) | 0;
-    drawKey(BOARD.x + (x + 1.5) * cs, BOARD.y + (y + 1.5) * cs, cs * 1.5, key);
+    drawKey(bx + (x + 1.5) * cs, by + (y + 1.5) * cs, Math.max(20, cs * 1.5), key);
   }
 }
 
@@ -670,7 +599,7 @@ function drawSlots() {
     const a = slots[i], b = slots[i + 1];
     if (a && b && a.gid && a.gid === b.gid && a.anim >= 1 && b.anim >= 1) {
       const p = slotPos(i);
-      ctx.fillStyle = shade(PAL[a.color], -0.2);
+      ctx.fillStyle = shade(a.color, -0.2);
       rrect(p.x + SLOT.s / 2, p.y + SLOT.s / 2 - 7, SLOT.s + SLOT.gap, 12, 6); ctx.fill();
     }
   }
@@ -704,7 +633,7 @@ function drawSlots() {
     ctx.translate(x + SLOT.s / 2, y + SLOT.s / 2);
     ctx.scale(sc, sc);
     const left = s.total - s.done;
-    drawTileFace(-SLOT.s / 2, -SLOT.s / 2, SLOT.s, PAL[s.color], String(left), 1 - s.leave);
+    drawTileFace(-SLOT.s / 2, -SLOT.s / 2, SLOT.s, s.color, String(left), 1 - s.leave);
     if (s.blocked && s.sent < s.total) {
       ctx.globalAlpha = 0.6 + 0.4 * Math.sin(performance.now() / 180);
       ctx.fillStyle = '#2a1a12';
@@ -734,7 +663,7 @@ function drawTray() {
         if (o.col > t.col || (o.col === t.col && lv.cols[o.col].indexOf(o) > r)) {
           const acc = accessible(t);
           ctx.globalAlpha = acc ? 1 : 0.75;
-          ctx.fillStyle = shade(PAL[t.color], -0.25);
+          ctx.fillStyle = shade(t.color, -0.25);
           if (o.col !== t.col) { rrect(pa.x + TRAY.s / 2, pa.y + TRAY.s / 2 - 8, pb.x - pa.x, 14, 7); }
           else { rrect(pa.x + TRAY.s / 2 - 7, pa.y + TRAY.s / 2, 14, pb.y - pa.y, 7); }
           ctx.fill();
@@ -763,7 +692,7 @@ function drawTray() {
         continue;
       }
       const bob = acc && state === 'play' ? Math.sin(now * 3 + t.col) * 1.2 : 0;
-      drawTileFace(x, y + bob, TRAY.s, PAL[t.color], String(t.total), 1);
+      drawTileFace(x, y + bob, TRAY.s, t.color, String(t.total), 1);
       if (!acc) { ctx.fillStyle = 'rgba(43,29,22,.42)'; rrect(x, y, TRAY.s, TRAY.s, TRAY.s * 0.2); ctx.fill(); }
       if (acc && state === 'play') button(x, y, TRAY.s, TRAY.s, () => takeTile(t));
       else if (state === 'play') button(x, y, TRAY.s, TRAY.s, () => shake(t));
@@ -783,7 +712,7 @@ function drawHeader() {
   ctx.textBaseline = 'middle';
   ctx.font = '900 26px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
   ctx.fillStyle = '#ffe1be';
-  ctx.fillText(`Level ${level + 1}`, VW / 2, 24);
+  ctx.fillText(`Level ${level % window.CC_LEVELS.count + 1} / ${window.CC_LEVELS.count}`, VW / 2, 24);
   ctx.font = '700 12px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(255,225,190,.6)';
   const pct = Math.round(100 * (1 - lv.remaining / lv.total));
@@ -799,10 +728,10 @@ function drawHeader() {
   button(14, 10, 42, 42, () => startLevel(level));
 
   // speed
-  ctx.fillStyle = speed === 2 ? '#f28c28' : '#6b4a35';
+  ctx.fillStyle = curSpeed() === 2 ? '#f28c28' : '#6b4a35';
   rrect(VW - 70, 10, 56, 42, 12); ctx.fill();
-  numText(speed === 2 ? '2x' : '1x', VW - 42, 31, 20, '#ffe1be');
-  button(VW - 70, 10, 56, 42, () => { speed = speed === 2 ? 1 : 2; try { localStorage.setItem('crumbcrew.speed', String(speed)); } catch (e) { } });
+  numText(curSpeed() === 2 ? '2x' : '1x', VW - 42, 31, 20, '#ffe1be');
+  button(VW - 70, 10, 56, 42, () => { if (autoFast) { autoFast = false; speed = 1; } else speed = speed === 2 ? 1 : 2; try { localStorage.setItem('crumbcrew.speed', String(speed)); } catch (e) { } });
 }
 
 function drawFx() {
