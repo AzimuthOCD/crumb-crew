@@ -1111,7 +1111,7 @@
       }
     }
     if ((set || 'adult') === 'adult') toneSplit(g, W, H, rows, L, rnd, spec.bgKey);
-    return { name: spec.label, W, H, g };
+    return { name: spec.label, title: spec.design.name, W, H, g };
   }
 
   window.CC_LEVELS = { count: set => SETS[set || 'adult'].length, makeLevel, list: SETS.adult, kidList: SETS.kid };

@@ -54,6 +54,17 @@ function rrect(x, y, w, h, r) {
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = t => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 
+// ---------- UI tokens ----------
+// A cut through an ant farm: soil above, dug-out chambers below, amber for progress.
+const UI = {
+  soil: '#33211a', soilDeep: '#1f140d', loam: '#4a3122', loamHi: '#5f402d',
+  chamber: '#170e09', nook: '#26180f', amber: '#ffb547', bone: '#f2dcc2',
+  boneDim: 'rgba(242,220,194,.6)', ink: '#22140c'
+};
+const DISPLAY = '"Lilita One", ui-rounded, "Arial Rounded MT Bold", system-ui, sans-serif';
+const TEXT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const reduceMotion = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
+
 // ---------- palette ----------
 const PAL = {
   sky: '#7cc8f0', grass: '#5dbb4c', red: '#e5484d', white: '#f4f1ea', cream: '#f2d8a7',
@@ -145,7 +156,7 @@ function buildLevel(L) {
   const W = a.W, H = a.H, EW = W + 2, EH = H + 2;
   const cs = BOARD.size / Math.max(EW, EH);
   const lv = {
-    L, name: a.name, W, H, EW, EH, cs,
+    L, name: a.name, title: a.title, W, H, EW, EH, cs,
     bx: BOARD.x + (BOARD.size - EW * cs) / 2, by: BOARD.y + (BOARD.size - EH * cs) / 2,
     start: (EH - 1) * EW + (EW >> 1),
     cells: a.g.slice(), keys: new Map(), total: a.g.filter(c => c !== null).length
@@ -620,13 +631,13 @@ function drawPadlock(cx, cy, s, key, open) {
 }
 
 function numText(txt, x, y, size, color) {
-  ctx.font = `900 ${size}px ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif`;
+  ctx.font = `${size}px ${DISPLAY}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   ctx.lineWidth = size * 0.22;
-  ctx.strokeStyle = '#2a1a12';
-  ctx.strokeText(txt, x, y);
+  ctx.strokeStyle = UI.ink;
+  if (color !== UI.ink) ctx.strokeText(txt, x, y); // dark text on a light chip needs no outline
   ctx.fillStyle = color || '#fff';
   ctx.fillText(txt, x, y);
 }
@@ -690,14 +701,14 @@ function drawBoard() {
   const { cs, W, H, bx, by, EW, EH } = lv;
   const fw = EW * cs, fh = EH * cs;
   // frame
-  ctx.fillStyle = '#1d130e';
+  ctx.fillStyle = UI.soilDeep;
   rrect(bx - 6, by - 4, fw + 12, fh + 14, 22); ctx.fill();
-  ctx.fillStyle = '#6b4a35';
+  ctx.fillStyle = UI.loamHi;
   rrect(bx - 6, by - 6, fw + 12, fh + 12, 22); ctx.fill();
-  ctx.fillStyle = '#4d3426';
+  ctx.fillStyle = UI.nook;
   rrect(bx + cs * 0.5, by + cs * 0.5, fw - cs, fh - cs, 10); ctx.fill();
-  // grain dots on frame
-  ctx.fillStyle = 'rgba(0,0,0,.12)';
+  // grain on the frame
+  ctx.fillStyle = 'rgba(0,0,0,.14)';
   for (let i = 0; i < 40; i++) {
     const t = (i * 37) % 100 / 100;
     const side = i % 4;
@@ -715,10 +726,33 @@ function drawBoard() {
     const x = cell % W, y = (cell / W) | 0;
     drawKey(bx + (x + 1.5) * cs, by + (y + 1.5) * cs, Math.max(20, cs * 1.5), key);
   }
+  // progress: an amber seam along the bottom lip of the frame
+  const pw = fw - 40, px = bx + 20, py = by + fh + 1;
+  ctx.fillStyle = UI.chamber;
+  rrect(px, py, pw, 5, 2.5); ctx.fill();
+  const prog = 1 - lv.remaining / lv.total;
+  if (prog > 0) { ctx.fillStyle = UI.amber; rrect(px, py, Math.max(5, pw * prog), 5, 2.5); ctx.fill(); }
+}
+
+function drawGallery() {
+  // The slots live in a gallery dug under the nest hole, joined to it by a short tunnel.
+  const first = slotPos(0), last = slotPos(baseSlots());
+  const gx = first.x - 10, gw = last.x + SLOT.s + 10 - gx, gy = SLOT.y - 10, gh = SLOT.s + 22;
+  ctx.fillStyle = UI.loamHi;
+  rrect(HOLE.x - 21, HOLE.y, 42, gy - HOLE.y + 8, 10); ctx.fill();
+  rrect(gx - 3, gy - 3, gw + 6, gh + 6, 26); ctx.fill();
+  ctx.fillStyle = UI.chamber;
+  rrect(HOLE.x - 17, HOLE.y, 34, gy - HOLE.y + 8, 8); ctx.fill();
+  rrect(gx, gy, gw, gh, 23); ctx.fill();
+  // soft light from the tunnel mouth
+  const g = ctx.createRadialGradient(HOLE.x, gy, 4, HOLE.x, gy, gw * 0.55);
+  g.addColorStop(0, 'rgba(255,181,71,.10)'); g.addColorStop(1, 'rgba(255,181,71,0)');
+  ctx.fillStyle = g;
+  rrect(gx, gy, gw, gh, 23); ctx.fill();
 }
 
 function drawHole() {
-  ctx.fillStyle = '#5a3d2c';
+  ctx.fillStyle = UI.loamHi;
   ctx.beginPath(); ctx.ellipse(HOLE.x, HOLE.y + 2, 30, 13, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#0f0907';
   ctx.beginPath(); ctx.ellipse(HOLE.x, HOLE.y, 25, 10, 0, 0, Math.PI * 2); ctx.fill();
@@ -743,20 +777,19 @@ function drawSlots() {
     if (extra && !extraOpen) {
       ctx.save();
       ctx.setLineDash([5, 4]);
-      ctx.strokeStyle = 'rgba(255,225,190,.5)';
+      ctx.strokeStyle = 'rgba(255,181,71,.55)';
       ctx.lineWidth = 2;
-      rrect(p.x + 1, p.y + 1, SLOT.s - 2, SLOT.s - 2, 12); ctx.stroke();
+      rrect(p.x + 1, p.y + 1, SLOT.s - 2, SLOT.s - 2, 13); ctx.stroke();
       ctx.restore();
-      numText('+', p.x + SLOT.s / 2, p.y + SLOT.s / 2 - 1, 26, '#ffe1be');
+      numText('+', p.x + SLOT.s / 2, p.y + SLOT.s / 2 - 1, 28, UI.amber);
       if (state === 'play') button(p.x, p.y, SLOT.s, SLOT.s, () => { extraOpen = true; fx.push({ kind: 'pop', x: p.x + SLOT.s / 2, y: p.y + SLOT.s / 2, color: '#ffe1be', t: 0, life: 0.45 }); });
       continue;
     }
-    ctx.fillStyle = 'rgba(0,0,0,.25)';
-    rrect(p.x, p.y + 3, SLOT.s, SLOT.s, 12); ctx.fill();
-    ctx.fillStyle = '#f6e6d2';
-    rrect(p.x, p.y, SLOT.s, SLOT.s, 12); ctx.fill();
-    ctx.fillStyle = '#e4cfb6';
-    rrect(p.x + 4, p.y + 4, SLOT.s - 8, SLOT.s - 8, 9); ctx.fill();
+    // an empty nook: darker recess with a lit lower lip
+    ctx.fillStyle = UI.nook;
+    rrect(p.x, p.y, SLOT.s, SLOT.s, 14); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.45)';
+    rrect(p.x + 3, p.y + 3, SLOT.s - 6, SLOT.s - 12, 11); ctx.fill();
     if (!s) continue;
     const t = ease(s.anim);
     const sc = 1 - ease(s.leave) * 0.6;
@@ -768,11 +801,11 @@ function drawSlots() {
     const left = s.total - s.done;
     drawTileFace(-SLOT.s / 2, -SLOT.s / 2, SLOT.s, s.color, String(left), 1 - s.leave);
     if (s.blocked && s.sent < s.total) {
-      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(performance.now() / 180);
-      ctx.fillStyle = '#2a1a12';
+      ctx.globalAlpha = reduceMotion ? 1 : 0.6 + 0.4 * Math.sin(performance.now() / 180);
+      ctx.fillStyle = UI.ink;
       ctx.beginPath(); ctx.arc(SLOT.s / 2 - 8, -SLOT.s / 2 + 8, 7, 0, 7); ctx.fill();
-      ctx.fillStyle = '#ffe1be';
-      ctx.font = '900 10px system-ui, sans-serif';
+      ctx.fillStyle = UI.bone;
+      ctx.font = `700 10px ${TEXT}`;
       ctx.fillText('z', SLOT.s / 2 - 8, -SLOT.s / 2 + 8);
     }
     ctx.restore();
@@ -795,13 +828,13 @@ function drawTray() {
     // ties: drawn center to center (slanted when the partner sits lower),
     // just before the shallower of the two tiles so it shows over the deeper one.
     for (const [a, b] of ties) {
-      if (Math.min(a.r, b.r) !== r) continue;
+      if (Math.max(a.r, b.r) !== r) continue;
       const pa = tilePos(a.t), pb = tilePos(b.t);
       const x1 = pa.x + TRAY.s / 2, y1 = pa.y + TRAY.s / 2, x2 = pb.x + TRAY.s / 2, y2 = pb.y + TRAY.s / 2;
       ctx.lineCap = 'round';
-      ctx.strokeStyle = '#1d130e'; ctx.lineWidth = 22;
+      ctx.strokeStyle = UI.soilDeep; ctx.lineWidth = 20;
       ctx.beginPath(); ctx.moveTo(x1, y1 + 3); ctx.lineTo(x2, y2 + 3); ctx.stroke();
-      ctx.strokeStyle = a.t.color; ctx.lineWidth = 16;
+      ctx.strokeStyle = a.t.color; ctx.lineWidth = 14;
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
       ctx.strokeStyle = shade(a.t.color, 0.35); ctx.lineWidth = 4;
       ctx.beginPath(); ctx.moveTo(x1, y1 - 3); ctx.lineTo(x2, y2 - 3); ctx.stroke();
@@ -823,13 +856,13 @@ function drawTray() {
         drawTileFace(-TRAY.s / 2, -TRAY.s / 2, TRAY.s, '#5c4537', null, 1);
         drawPadlock(0, -4, TRAY.s * 0.85, t.lock, op);
         ctx.restore();
-        if (r > 0) { ctx.fillStyle = 'rgba(43,29,22,.35)'; rrect(x, y, TRAY.s, TRAY.s, TRAY.s * 0.2); ctx.fill(); }
+        if (r > 0) { ctx.fillStyle = 'rgba(31,20,13,.45)'; rrect(x, y, TRAY.s, TRAY.s, TRAY.s * 0.2); ctx.fill(); }
         continue;
       }
-      const bob = acc && state === 'play' ? Math.sin(now * 3 + t.col) * 1.2 : 0;
+      const bob = acc && state === 'play' && !reduceMotion ? Math.sin(now * 3 + t.col) * 1.2 : 0;
       drawTileFace(x, y + bob, TRAY.s, t.color, String(t.total), 1);
       // Front-row tiles stay bright even when tied to a buried partner; the tie shows why.
-      if (!acc && r > 0) { ctx.fillStyle = 'rgba(43,29,22,.42)'; rrect(x, y, TRAY.s, TRAY.s, TRAY.s * 0.2); ctx.fill(); }
+      if (!acc && r > 0) { ctx.fillStyle = 'rgba(31,20,13,.52)'; rrect(x, y, TRAY.s, TRAY.s, TRAY.s * 0.2); ctx.fill(); }
       if (acc && state === 'play') button(x, y, TRAY.s, TRAY.s, () => takeTile(t));
       else if (state === 'play') button(x, y, TRAY.s, TRAY.s, () => groupOf(t).forEach(shake));
     }
@@ -837,78 +870,83 @@ function drawTray() {
   ctx.restore();
   // fade out the deep rows
   const g = ctx.createLinearGradient(0, VH - 70, 0, VH);
-  g.addColorStop(0, 'rgba(43,29,22,0)');
-  g.addColorStop(1, 'rgba(43,29,22,1)');
+  g.addColorStop(0, 'rgba(31,20,13,0)');
+  g.addColorStop(1, 'rgba(31,20,13,1)');
   ctx.fillStyle = g;
   ctx.fillRect(0, VH - 70, VW, 70);
 }
 
+function chip(x, y, w, h, active) {
+  ctx.fillStyle = UI.soilDeep;
+  rrect(x, y + 3, w, h, 13); ctx.fill();
+  ctx.fillStyle = active ? UI.amber : UI.loam;
+  rrect(x, y, w, h, 13); ctx.fill();
+}
+
 function drawHeader() {
+  const total = window.CC_LEVELS.count(kid ? 'kid' : 'adult');
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '900 22px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
-  ctx.fillStyle = '#ffe1be';
-  const total = window.CC_LEVELS.count(kid ? 'kid' : 'adult');
-  ctx.fillText(`Level ${level % total + 1} / ${total}`, VW / 2, 24);
-  ctx.font = '700 12px system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(255,225,190,.6)';
-  const pct = Math.round(100 * (1 - lv.remaining / lv.total));
-  ctx.fillText(`${lv.name} · ${pct}% hauled`, VW / 2, 47, 168);
+  ctx.font = `24px ${DISPLAY}`;
+  ctx.fillStyle = UI.bone;
+  ctx.fillText(`Level ${level % total + 1}`, VW / 2, 24);
+  ctx.font = `600 12px ${TEXT}`;
+  ctx.fillStyle = UI.boneDim;
+  ctx.fillText(lv.title, VW / 2, 46, 150);
 
+  const top = 8, h = 44;
   // restart
-  ctx.fillStyle = '#6b4a35';
-  rrect(14, 10, 42, 42, 12); ctx.fill();
-  ctx.strokeStyle = '#ffe1be'; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.arc(35, 31, 10, -Math.PI * 0.2, Math.PI * 1.45); ctx.stroke();
-  ctx.fillStyle = '#ffe1be';
-  ctx.beginPath(); ctx.moveTo(44, 19); ctx.lineTo(46, 30); ctx.lineTo(36, 26); ctx.closePath(); ctx.fill();
-  button(14, 10, 42, 42, () => startLevel(level));
+  chip(12, top, 44, h, false);
+  ctx.strokeStyle = UI.bone; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(34, 30, 10, -Math.PI * 0.2, Math.PI * 1.45); ctx.stroke();
+  ctx.fillStyle = UI.bone;
+  ctx.beginPath(); ctx.moveTo(43, 18); ctx.lineTo(45, 29); ctx.lineTo(35, 25); ctx.closePath(); ctx.fill();
+  button(12, top, 44, h, () => startLevel(level));
 
-  // Owen (kid mode) button
-  const ox0 = 62, ow = 52;
+  // Owen (kid mode)
+  const ox0 = 62, ow = 56;
   if (kid) {
-    const g = ctx.createLinearGradient(ox0, 10, ox0 + ow, 52);
+    ctx.fillStyle = UI.soilDeep; rrect(ox0, top + 3, ow, h, 13); ctx.fill();
+    const g = ctx.createLinearGradient(ox0, top, ox0 + ow, top + h);
     g.addColorStop(0, '#2f9bff'); g.addColorStop(0.5, '#a35cff'); g.addColorStop(1, '#ff7eb6');
-    ctx.fillStyle = g;
-  } else ctx.fillStyle = '#6b4a35';
-  rrect(ox0, 10, ow, 42, 12); ctx.fill();
-  if (kid) {
+    ctx.fillStyle = g; rrect(ox0, top, ow, h, 13); ctx.fill();
     ctx.fillStyle = '#ffd23f';
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
-      const r = i % 2 ? 3 : 7, a = -Math.PI / 2 + i * Math.PI / 5;
-      ctx.lineTo(ox0 + ow - 9 + Math.cos(a) * r, 19 + Math.sin(a) * r);
+      const r = i % 2 ? 3 : 7, a2 = -Math.PI / 2 + i * Math.PI / 5;
+      ctx.lineTo(ox0 + ow - 9 + Math.cos(a2) * r, top + 9 + Math.sin(a2) * r);
     }
     ctx.fill();
-  }
-  numText('Owen', ox0 + ow / 2, 33, 14, '#ffe1be');
-  button(ox0, 10, ow, 42, () => { if (kid) newGate(); else setKid(true); });
+  } else chip(ox0, top, ow, h, false);
+  numText('Owen', ox0 + ow / 2, top + h / 2 + 1, 16, UI.bone);
+  button(ox0, top, ow, h, () => { if (kid) newGate(); else setKid(true); });
 
-  // sound + haptics toggle
-  const sx = VW - 118;
-  ctx.fillStyle = fxOn ? '#6b4a35' : '#4a3328';
-  rrect(sx, 10, 42, 42, 12); ctx.fill();
-  ctx.fillStyle = '#ffe1be'; ctx.strokeStyle = '#ffe1be'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(sx + 9, 26); ctx.lineTo(sx + 15, 26); ctx.lineTo(sx + 22, 19); ctx.lineTo(sx + 22, 43); ctx.lineTo(sx + 15, 36); ctx.lineTo(sx + 9, 36); ctx.closePath(); ctx.fill();
+  // sound + haptics (tap to mute, hold for the check screen)
+  const sx = VW - 112;
+  chip(sx, top, 44, h, false);
+  ctx.globalAlpha = fxOn ? 1 : 0.55;
+  ctx.fillStyle = UI.bone; ctx.strokeStyle = UI.bone; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(sx + 9, 25); ctx.lineTo(sx + 15, 25); ctx.lineTo(sx + 22, 18); ctx.lineTo(sx + 22, 42); ctx.lineTo(sx + 15, 35); ctx.lineTo(sx + 9, 35); ctx.closePath(); ctx.fill();
   if (fxOn) {
-    ctx.beginPath(); ctx.arc(sx + 23, 31, 6, -0.9, 0.9); ctx.stroke();
-    ctx.beginPath(); ctx.arc(sx + 23, 31, 11, -0.9, 0.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(sx + 23, 30, 6, -0.9, 0.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(sx + 23, 30, 11, -0.9, 0.9); ctx.stroke();
   } else {
-    ctx.beginPath(); ctx.moveTo(sx + 27, 25); ctx.lineTo(sx + 36, 37); ctx.moveTo(sx + 36, 25); ctx.lineTo(sx + 27, 37); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx + 27, 24); ctx.lineTo(sx + 36, 36); ctx.moveTo(sx + 36, 24); ctx.lineTo(sx + 27, 36); ctx.stroke();
   }
-  button(sx, 10, 42, 42, () => { fxOn = !fxOn; try { localStorage.setItem('crumbcrew.fx', fxOn ? '1' : '0'); } catch (e) { } if (fxOn) pop(true); }, openDiag);
+  ctx.globalAlpha = 1;
+  button(sx, top, 44, h, () => { fxOn = !fxOn; try { localStorage.setItem('crumbcrew.fx', fxOn ? '1' : '0'); } catch (e) { } if (fxOn) pop(true); }, openDiag);
 
   // speed
-  ctx.fillStyle = curSpeed() === 2 ? '#f28c28' : '#6b4a35';
-  rrect(VW - 70, 10, 56, 42, 12); ctx.fill();
-  numText(curSpeed() === 2 ? '2x' : '1x', VW - 42, 31, 20, '#ffe1be');
-  button(VW - 70, 10, 56, 42, () => { if (autoFast) { autoFast = false; speed = 1; } else speed = speed === 2 ? 1 : 2; try { localStorage.setItem('crumbcrew.speed', String(speed)); } catch (e) { } });
+  const fast = curSpeed() === 2;
+  chip(VW - 62, top, 50, h, fast);
+  numText(fast ? '2x' : '1x', VW - 37, top + h / 2 + 1, 20, fast ? UI.ink : UI.bone);
+  button(VW - 62, top, 50, h, () => { if (autoFast) { autoFast = false; speed = 1; } else speed = speed === 2 ? 1 : 2; try { localStorage.setItem('crumbcrew.speed', String(speed)); } catch (e) { } });
 }
 
 function drawUpdateButton() {
   if (!updateReady) return;
   const w = 150, h = 34, x = (VW - w) / 2, y = 56;
-  const pulse = 1 + Math.sin(performance.now() / 260) * 0.04;
+  const pulse = reduceMotion ? 1 : 1 + Math.sin(performance.now() / 260) * 0.04;
   ctx.save();
   ctx.translate(VW / 2, y + h / 2); ctx.scale(pulse, pulse); ctx.translate(-VW / 2, -(y + h / 2));
   ctx.fillStyle = '#1d130e';
@@ -946,36 +984,61 @@ function drawFx() {
   }
 }
 
+function wrapText(text, maxW) {
+  const words = text.split(' '), lines = [];
+  let line = '';
+  for (const w of words) {
+    const t = line ? line + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t;
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+function panel(x, y, w, h) {
+  ctx.fillStyle = UI.soilDeep;
+  rrect(x, y + 6, w, h, 26); ctx.fill();
+  ctx.fillStyle = UI.loam;
+  rrect(x, y, w, h, 26); ctx.fill();
+  ctx.strokeStyle = UI.loamHi; ctx.lineWidth = 2;
+  rrect(x + 1, y + 1, w - 2, h - 2, 25); ctx.stroke();
+}
+
 function drawOverlay() {
   if (state === 'play') return;
-  ctx.fillStyle = 'rgba(20,12,8,.55)';
-  ctx.fillRect(0, 0, VW, VH);
-  const w = 300, h = state === 'lose' && !extraOpen ? 250 : 200, x = (VW - w) / 2, y = 250;
-  ctx.fillStyle = '#1d130e';
-  rrect(x, y + 6, w, h, 24); ctx.fill();
-  ctx.fillStyle = '#f6e6d2';
-  rrect(x, y, w, h, 24); ctx.fill();
+  ctx.fillStyle = 'rgba(15,9,6,.62)';
+  ctx.fillRect(-ox / scale, -oy / scale, cv.width / dpr / scale, cv.height / dpr / scale);
+  const win = state === 'win';
+  const title = win ? (kid ? 'Great job, Owen!' : 'Picture hauled') : (kid ? 'Oops, stuck!' : 'Colony jammed');
+  const body = win ? `${lv.title} is all hauled away.` : (kid ? 'Let\'s try that one again.' : 'Every slot is waiting on a color no crew can reach yet.');
+  const nBtn = win ? 1 : (extraOpen ? 1 : 2);
+  const w = 312, x = (VW - w) / 2;
+  ctx.font = `500 15px ${TEXT}`;
+  const lines = wrapText(body, w - 56);
+  const h = 84 + lines.length * 21 + 18 + nBtn * 64;
+  const y = 236;
+  panel(x, y, w, h);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#2a1a12';
-  ctx.font = '900 28px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
-  ctx.fillText(state === 'win' ? (kid ? 'Great job, Owen!' : 'Picture hauled!') : (kid ? 'Oops, stuck!' : 'Colony jammed'), VW / 2, y + 44);
-  ctx.font = '600 14px system-ui, sans-serif';
-  ctx.fillStyle = '#6b4a35';
-  ctx.fillText(state === 'win' ? `${lv.name} is all packed away.` : (kid ? 'Let\'s try that one again!' : 'No free slot and no block the crews can reach.'), VW / 2, y + 78);
-  const bx = x + 40, bw = w - 80;
-  let by = y + 104;
-  const big = (label, color, fn) => {
-    ctx.fillStyle = shade(color, -0.3);
+  ctx.fillStyle = UI.bone;
+  ctx.font = `32px ${DISPLAY}`;
+  ctx.fillText(title, VW / 2, y + 46);
+  ctx.font = `500 15px ${TEXT}`;
+  ctx.fillStyle = UI.boneDim;
+  lines.forEach((l, i) => ctx.fillText(l, VW / 2, y + 84 + i * 21));
+  const bx = x + 28, bw = w - 56;
+  let by = y + 84 + lines.length * 21 + 10;
+  const big = (label, color, fn, dark) => {
+    ctx.fillStyle = shade(color, -0.35);
     rrect(bx, by + 5, bw, 52, 16); ctx.fill();
     ctx.fillStyle = color;
     rrect(bx, by, bw, 52, 16); ctx.fill();
-    numText(label, VW / 2, by + 25, 22);
+    numText(label, VW / 2, by + 26, 22, dark ? UI.ink : '#fff');
     button(bx, by, bw, 52, fn);
     by += 64;
   };
-  if (state === 'win') big('Next level', '#5dbb4c', () => startLevel(level + 1));
+  if (win) big('Next level', '#5dbb4c', () => startLevel(level + 1));
   else {
-    if (!extraOpen) big('Open extra slot', '#f28c28', () => { extraOpen = true; state = 'play'; stuckT = 0; });
+    if (!extraOpen) big('Open extra slot', UI.amber, () => { extraOpen = true; state = 'play'; stuckT = 0; }, true);
     big('Try again', '#2f6fd0', () => startLevel(level));
   }
 }
@@ -986,29 +1049,28 @@ function drawGate() {
   ctx.fillStyle = 'rgba(20,12,8,.8)';
   ctx.fillRect(0, 0, VW, VH);
   const w = 320, h = 520, x = (VW - w) / 2, y = 140;
-  ctx.fillStyle = '#1d130e'; rrect(x, y + 6, w, h, 24); ctx.fill();
-  ctx.fillStyle = '#f6e6d2'; rrect(x, y, w, h, 24); ctx.fill();
+  panel(x, y, w, h);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#2a1a12';
-  ctx.font = '900 20px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
+  ctx.fillStyle = UI.bone;
+  ctx.font = `24px ${DISPLAY}`;
   ctx.fillText('Grown-ups only', VW / 2, y + 34);
-  ctx.font = '600 13px system-ui, sans-serif';
-  ctx.fillStyle = gate.wrong ? '#c8202f' : '#6b4a35';
+  ctx.font = `500 13px ${TEXT}`;
+  ctx.fillStyle = gate.wrong ? '#ff8a8a' : UI.boneDim;
   ctx.fillText(gate.wrong ? 'Not quite. Here is a new one.' : 'Solve this to turn off kid mode.', VW / 2, y + 60);
-  ctx.fillStyle = '#2a1a12';
-  ctx.font = '900 34px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
+  ctx.fillStyle = UI.bone;
+  ctx.font = `38px ${DISPLAY}`;
   ctx.fillText(`${gate.a} + ${gate.b} = ?`, VW / 2, y + 104);
   // answer field
-  ctx.fillStyle = '#fff'; rrect(x + 70, y + 132, w - 140, 48, 12); ctx.fill();
-  ctx.fillStyle = '#2a1a12';
-  ctx.font = '900 28px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
+  ctx.fillStyle = UI.chamber; rrect(x + 70, y + 132, w - 140, 48, 12); ctx.fill();
+  ctx.fillStyle = UI.amber;
+  ctx.font = `30px ${DISPLAY}`;
   ctx.fillText(gate.input || ' ', VW / 2, y + 157);
   // keypad
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'OK'];
   const kw = 76, kh = 52, gx = (VW - (kw * 3 + 12 * 2)) / 2, gy = y + 196;
   keys.forEach((k, i) => {
     const kx = gx + (i % 3) * (kw + 12), ky = gy + Math.floor(i / 3) * (kh + 10);
-    const col = k === 'OK' ? '#5dbb4c' : k === 'C' ? '#e5484d' : '#6b4a35';
+    const col = k === 'OK' ? '#5dbb4c' : k === 'C' ? '#e5484d' : UI.loamHi;
     ctx.fillStyle = shade(col, -0.3); rrect(kx, ky + 4, kw, kh, 12); ctx.fill();
     ctx.fillStyle = col; rrect(kx, ky, kw, kh, 12); ctx.fill();
     numText(k, kx + kw / 2, ky + kh / 2, 22);
@@ -1022,8 +1084,8 @@ function drawGate() {
   });
   // cancel keeps kid mode on
   const cy = gy + 4 * (kh + 10) + 4;
-  ctx.font = '700 15px system-ui, sans-serif';
-  ctx.fillStyle = '#6b4a35';
+  ctx.font = `600 15px ${TEXT}`;
+  ctx.fillStyle = UI.boneDim;
   ctx.fillText('Cancel', VW / 2, cy + 14);
   button(VW / 2 - 60, cy, 120, 30, () => { gate = null; });
 }
@@ -1031,14 +1093,18 @@ function drawGate() {
 function render() {
   buttons = [];
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#2b1d16';
-  ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
-  // soil specks
-  ctx.fillStyle = 'rgba(255,255,255,.025)';
-  for (let i = 0; i < 70; i++) ctx.fillRect((i * 97) % VW, (i * 173) % VH, 3, 3);
+  // soil, darkening with depth, edge to edge
+  const bg = ctx.createLinearGradient(0, 0, 0, VH);
+  bg.addColorStop(0, UI.soil); bg.addColorStop(0.55, '#2a1b13'); bg.addColorStop(1, UI.soilDeep);
+  ctx.fillStyle = bg;
+  ctx.fillRect(-ox / scale, -oy / scale, cv.width / dpr / scale, cv.height / dpr / scale);
+  // pebbles and grit
+  ctx.fillStyle = 'rgba(242,220,194,.035)';
+  for (let i = 0; i < 70; i++) ctx.fillRect((i * 97) % VW, (i * 173) % VH, 2 + (i % 3), 2 + (i % 2));
   drawHeader();
   drawBoard();
+  drawGallery();
   drawHole();
   drawSlots();
   drawTray();
@@ -1054,10 +1120,10 @@ function openDiag() {
   if (document.getElementById('diag')) return;
   const d = document.createElement('div');
   d.id = 'diag';
-  d.style.cssText = 'position:fixed;inset:0;background:rgba(20,12,8,.8);display:flex;align-items:center;justify-content:center;z-index:9;font:15px system-ui,sans-serif;color:#2a1a12';
-  d.innerHTML = `<div style="background:#f6e6d2;border-radius:20px;padding:18px;width:min(340px,90vw);box-sizing:border-box">
-    <div style="font-weight:900;font-size:19px;margin-bottom:8px">Sound &amp; haptics check</div>
-    <pre id="dinfo" style="white-space:pre-wrap;font:12px ui-monospace,monospace;background:#fff;border-radius:10px;padding:8px;margin:0 0 10px"></pre>
+  d.style.cssText = 'position:fixed;inset:0;background:rgba(15,9,6,.8);display:flex;align-items:center;justify-content:center;z-index:9;font:15px system-ui,sans-serif;color:#f2dcc2';
+  d.innerHTML = `<div style="background:#4a3122;border:2px solid #5f402d;border-radius:24px;padding:18px;width:min(340px,90vw);box-sizing:border-box">
+    <div style="font:22px \"Lilita One\",system-ui;margin-bottom:8px">Sound &amp; haptics check</div>
+    <pre id="dinfo" style="white-space:pre-wrap;font:12px ui-monospace,monospace;background:#170e09;color:#f2dcc2;border-radius:12px;padding:10px;margin:0 0 10px"></pre>
     <button data-a="pop">1. Play pop</button>
     <button data-a="hA">2. Haptic (hidden switch)</button>
     <button data-a="hB">3. Haptic (offscreen switch)</button>
@@ -1066,7 +1132,7 @@ function openDiag() {
     <button data-a="close" style="background:#6b4a35">Close</button>
   </div>`;
   d.querySelectorAll('button').forEach(b => b.style.cssText = 'display:block;width:100%;margin:6px 0;padding:11px;border:0;border-radius:12px;background:#2f6fd0;color:#fff;font:700 15px system-ui;' + (b.style.cssText || ''));
-  d.querySelector('[data-a=close]').style.background = '#6b4a35';
+  d.querySelector('[data-a=close]').style.background = '#5f402d';
   const info = () => {
     const m = navigator.userAgent.match(/OS (\d+)_(\d+)/);
     d.querySelector('#dinfo').textContent =
