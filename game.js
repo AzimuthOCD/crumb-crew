@@ -319,6 +319,69 @@ function spawnAnt(slot, f) {
   ants.push({ slot, color: slot.color, pts, i: 0, d: 0, carry: false, target: f.target, x: HOLE.x, y: HOLE.y, ang: -Math.PI / 2, step: Math.random() * 6 });
 }
 
+// ---------- sound + haptics ----------
+let fxOn = true;
+try { fxOn = localStorage.getItem('crumbcrew.fx') !== '0'; } catch (e) { }
+let actx = null, lastPop = 0, lastBuzz = 0, popN = 0;
+function unlockAudio() {
+  try {
+    if (!actx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      actx = new AC();
+      if (navigator.audioSession) navigator.audioSession.type = 'ambient';
+    }
+    if (actx.state === 'suspended') actx.resume();
+  } catch (e) { }
+}
+// iOS Safari has no vibrate(); toggling a hidden switch control fires the system haptic tick.
+const hapticSwitch = (() => {
+  try {
+    const label = document.createElement('label');
+    label.style.cssText = 'position:fixed;left:-100px;top:0;opacity:0;pointer-events:none';
+    const input = document.createElement('input');
+    input.type = 'checkbox'; input.setAttribute('switch', '');
+    label.appendChild(input);
+    document.body.appendChild(label);
+    return label;
+  } catch (e) { return null; }
+})();
+function haptic() {
+  const now = performance.now();
+  if (now - lastBuzz < 45) return;
+  lastBuzz = now;
+  if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) { } }
+  else if (hapticSwitch) hapticSwitch.click();
+}
+function pop() {
+  if (!fxOn) return;
+  haptic();
+  if (!actx || actx.state !== 'running') return;
+  const now = actx.currentTime;
+  if (now - lastPop < 0.03) return;
+  lastPop = now;
+  popN++;
+  // A short downward pitch blip with a soft click on top reads as a "pop".
+  const base = 520 + (popN % 5) * 55 + Math.random() * 40;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(base * 1.9, now);
+  o.frequency.exponentialRampToValueAtTime(base * 0.55, now + 0.07);
+  g.gain.setValueAtTime(0.0001, now);
+  g.gain.exponentialRampToValueAtTime(0.22, now + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+  o.connect(g).connect(actx.destination);
+  o.start(now); o.stop(now + 0.1);
+  const len = Math.floor(actx.sampleRate * 0.012);
+  const buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
+  const n = actx.createBufferSource(), ng = actx.createGain(), f = actx.createBiquadFilter();
+  f.type = 'highpass'; f.frequency.value = 2500;
+  ng.gain.value = 0.12;
+  n.buffer = buf; n.connect(f).connect(ng).connect(actx.destination);
+  n.start(now);
+}
+
 // ---------- update ----------
 function update(dt) {
   const gdt = dt * curSpeed();
@@ -376,6 +439,7 @@ function update(dt) {
         claimed.delete(a.target);
         lv.remaining--;
         a.carry = true;
+        pop();
         if (lv.keys.has(a.target)) { unlock(lv.keys.get(a.target), a.target); lv.keys.delete(a.target); }
         a.pts = a.pts.slice().reverse(); a.i = 0; a.d = 0;
       } else {
@@ -710,13 +774,13 @@ function drawTray() {
 function drawHeader() {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '900 26px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
+  ctx.font = '900 22px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
   ctx.fillStyle = '#ffe1be';
   ctx.fillText(`Level ${level % window.CC_LEVELS.count + 1} / ${window.CC_LEVELS.count}`, VW / 2, 24);
   ctx.font = '700 12px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(255,225,190,.6)';
   const pct = Math.round(100 * (1 - lv.remaining / lv.total));
-  ctx.fillText(`${lv.name} · ${pct}% hauled`, VW / 2, 47);
+  ctx.fillText(`${lv.name} · ${pct}% hauled`, VW / 2, 47, 168);
 
   // restart
   ctx.fillStyle = '#6b4a35';
@@ -726,6 +790,20 @@ function drawHeader() {
   ctx.fillStyle = '#ffe1be';
   ctx.beginPath(); ctx.moveTo(44, 19); ctx.lineTo(46, 30); ctx.lineTo(36, 26); ctx.closePath(); ctx.fill();
   button(14, 10, 42, 42, () => startLevel(level));
+
+  // sound + haptics toggle
+  const sx = VW - 118;
+  ctx.fillStyle = fxOn ? '#6b4a35' : '#4a3328';
+  rrect(sx, 10, 42, 42, 12); ctx.fill();
+  ctx.fillStyle = '#ffe1be'; ctx.strokeStyle = '#ffe1be'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(sx + 9, 26); ctx.lineTo(sx + 15, 26); ctx.lineTo(sx + 22, 19); ctx.lineTo(sx + 22, 43); ctx.lineTo(sx + 15, 36); ctx.lineTo(sx + 9, 36); ctx.closePath(); ctx.fill();
+  if (fxOn) {
+    ctx.beginPath(); ctx.arc(sx + 23, 31, 6, -0.9, 0.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(sx + 23, 31, 11, -0.9, 0.9); ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.moveTo(sx + 27, 25); ctx.lineTo(sx + 36, 37); ctx.moveTo(sx + 36, 25); ctx.lineTo(sx + 27, 37); ctx.stroke();
+  }
+  button(sx, 10, 42, 42, () => { fxOn = !fxOn; try { localStorage.setItem('crumbcrew.fx', fxOn ? '1' : '0'); } catch (e) { } if (fxOn) pop(); });
 
   // speed
   ctx.fillStyle = curSpeed() === 2 ? '#f28c28' : '#6b4a35';
@@ -811,6 +889,7 @@ function render() {
 
 // ---------- input ----------
 cv.addEventListener('pointerdown', e => {
+  unlockAudio();
   const x = (e.clientX - ox) / scale, y = (e.clientY - oy) / scale;
   // overlay buttons were pushed last, so check from the end
   for (let i = buttons.length - 1; i >= 0; i--) {
