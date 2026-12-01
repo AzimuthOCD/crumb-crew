@@ -408,25 +408,19 @@ function pop() {
   if (now - lastPop < 0.03) return;
   lastPop = now;
   popN++;
-  // A short downward pitch blip with a soft click on top reads as a "pop".
-  const base = 360 + (popN % 5) * 38 + Math.random() * 28;
+  // Bubble "bloop": a pure tone that slides up (~680 -> ~1100 Hz) and dies in ~30 ms,
+  // matched to the reference recording.
+  const base = [610, 630, 600, 650, 560][popN % 5] * (0.97 + Math.random() * 0.06);
   const o = actx.createOscillator(), g = actx.createGain();
   o.type = 'sine';
-  o.frequency.setValueAtTime(base * 1.8, now);
-  o.frequency.exponentialRampToValueAtTime(base * 0.52, now + 0.08);
+  o.frequency.setValueAtTime(base, now);
+  o.frequency.setTargetAtTime(base + 540, now, 0.012);
   g.gain.setValueAtTime(0.0001, now);
-  g.gain.exponentialRampToValueAtTime(0.32, now + 0.004);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+  g.gain.exponentialRampToValueAtTime(0.4, now + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.006, now + 0.033);
+  g.gain.linearRampToValueAtTime(0, now + 0.04);
   o.connect(g).connect(actx.destination);
-  o.start(now); o.stop(now + 0.13);
-  const len = Math.floor(actx.sampleRate * 0.012);
-  const buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
-  const n = actx.createBufferSource(), ng = actx.createGain(), f = actx.createBiquadFilter();
-  f.type = 'bandpass'; f.frequency.value = 1600;
-  ng.gain.value = 0.12;
-  n.buffer = buf; n.connect(f).connect(ng).connect(actx.destination);
-  n.start(now);
+  o.start(now); o.stop(now + 0.042);
 }
 
 // ---------- new-version check ----------
