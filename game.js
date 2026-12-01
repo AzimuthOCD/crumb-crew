@@ -307,7 +307,7 @@ function takeTile(t) {
   if (state !== 'play' || !accessible(t)) return false;
   const g = groupOf(t).sort((a, b) => a.col - b.col || lv.cols[a.col].indexOf(a) - lv.cols[b.col].indexOf(b));
   if (freeSlots() < g.length) { shake(t); return false; }
-  if (fxOn) haptic();
+  if (fxOn) { if (navigator.vibrate) haptic(); else hapticPending = true; }
   // Prefer a contiguous run of free slots so linked tiles sit side by side.
   const n = slotCount();
   let startI = -1;
@@ -381,24 +381,28 @@ function unlockAudio() {
     if (actx.state === 'suspended') actx.resume();
   } catch (e) { }
 }
-// iOS Safari has no vibrate(); toggling a hidden switch control fires the system haptic tick.
-const hapticSwitch = (() => {
+// iOS Safari has no vibrate(). Toggling a switch-style checkbox fires the system haptic tick,
+// but only during a real user gesture (finger lift), so tile taps queue it for pointerup.
+let hapticPending = false;
+function iosTick() {
   try {
     const label = document.createElement('label');
-    label.style.cssText = 'position:fixed;left:-100px;top:0;opacity:0;pointer-events:none';
+    label.setAttribute('aria-hidden', 'true');
+    label.style.display = 'none';
     const input = document.createElement('input');
-    input.type = 'checkbox'; input.setAttribute('switch', '');
+    input.type = 'checkbox';
+    input.setAttribute('switch', '');
     label.appendChild(input);
-    document.body.appendChild(label);
-    return label;
-  } catch (e) { return null; }
-})();
-function haptic() {
+    document.head.appendChild(label);
+    label.click();
+    document.head.removeChild(label);
+  } catch (e) { }
+}
+function haptic(gesture) {
   const now = performance.now();
   if (now - lastBuzz < 45) return;
-  lastBuzz = now;
-  if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) { } }
-  else if (hapticSwitch) hapticSwitch.click();
+  if (navigator.vibrate) { lastBuzz = now; try { navigator.vibrate(8); } catch (e) { } }
+  else if (gesture) { lastBuzz = now; iosTick(); }
 }
 function pop() {
   if (!fxOn) return;
@@ -1046,6 +1050,10 @@ function render() {
 }
 
 // ---------- input ----------
+cv.addEventListener('pointerup', () => {
+  if (hapticPending) { hapticPending = false; haptic(true); }
+});
+cv.addEventListener('pointercancel', () => { hapticPending = false; });
 cv.addEventListener('pointerdown', e => {
   unlockAudio();
   const x = (e.clientX - ox) / scale, y = (e.clientY - oy) / scale;
