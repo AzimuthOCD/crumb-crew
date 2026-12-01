@@ -408,21 +408,21 @@ function pop() {
   lastPop = now;
   popN++;
   // A short downward pitch blip with a soft click on top reads as a "pop".
-  const base = 520 + (popN % 5) * 55 + Math.random() * 40;
+  const base = 200 + (popN % 5) * 22 + Math.random() * 16;
   const o = actx.createOscillator(), g = actx.createGain();
   o.type = 'sine';
-  o.frequency.setValueAtTime(base * 1.9, now);
-  o.frequency.exponentialRampToValueAtTime(base * 0.55, now + 0.07);
+  o.frequency.setValueAtTime(base * 1.7, now);
+  o.frequency.exponentialRampToValueAtTime(base * 0.5, now + 0.09);
   g.gain.setValueAtTime(0.0001, now);
-  g.gain.exponentialRampToValueAtTime(0.22, now + 0.004);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.09);
+  g.gain.exponentialRampToValueAtTime(0.32, now + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
   o.connect(g).connect(actx.destination);
-  o.start(now); o.stop(now + 0.1);
+  o.start(now); o.stop(now + 0.13);
   const len = Math.floor(actx.sampleRate * 0.012);
   const buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
   const n = actx.createBufferSource(), ng = actx.createGain(), f = actx.createBiquadFilter();
-  f.type = 'highpass'; f.frequency.value = 2500;
+  f.type = 'bandpass'; f.frequency.value = 900;
   ng.gain.value = 0.12;
   n.buffer = buf; n.connect(f).connect(ng).connect(actx.destination);
   n.start(now);
@@ -508,10 +508,10 @@ function update(dt) {
         lv.remaining--;
         a.carry = true;
         pop();
+        a.slot.done++; // the tile counts the block the moment it's grabbed
         if (lv.keys.has(a.target)) { unlock(lv.keys.get(a.target), a.target); lv.keys.delete(a.target); }
         a.pts = a.pts.slice().reverse(); a.i = 0; a.d = 0;
       } else {
-        a.slot.done++;
         a.dead = true;
         continue;
       }
