@@ -408,7 +408,7 @@ function pop() {
   if (now - lastPop < 0.03) return;
   lastPop = now;
   popN++;
-  // Bubble "bloop": a pure tone that slides up (~680 -> ~1100 Hz) and dies in ~30 ms,
+  // Bubble "bloop": a pure tone that slides up (~760 -> ~1100 Hz) and dies in ~30 ms,
   // matched to the reference recording.
   const base = [610, 630, 600, 650, 560][popN % 5] * (0.97 + Math.random() * 0.06);
   const o = actx.createOscillator(), g = actx.createGain();
