@@ -36,7 +36,7 @@
   const BG = {
     range: { name: 'Range day', fn: (x, y, W, H) => y < H * 0.68 ? '#8fd0f5' : '#5dbb4c' },
     sky: { name: 'Clear sky', fn: () => '#8fd0f5' },
-    cream: { name: 'Paper', fn: () => '#f2e3c6' },
+    cream: { name: 'Hollow', fn: () => null },
     night: { name: 'Night', fn: (x, y, W, H, r) => r() < 0.06 ? '#f4f1ea' : '#26306b' },
     desert: { name: 'Desert', fn: (x, y, W, H) => y < H * 0.3 ? '#f28c28' : y < H * 0.75 ? '#ffc970' : '#e3b96a' },
     camo: { name: 'Camo', fn: null },
@@ -50,7 +50,7 @@
     sea: { name: 'Open water', fn: (x, y, W, H) => y < H * 0.4 ? '#8fd0f5' : '#2f6fd0' },
     mint: { name: 'Calm', fn: () => '#bfe8d2' },
     lavender: { name: 'Soft', fn: () => '#cdb8f0' },
-    none: { name: '', fn: () => '#f2e3c6' },
+    none: { name: '', fn: () => null },
   };
   function camo(W, H, rnd) {
     const cols = ['#6b7a3a', '#a08a5a', '#4a3b2a'];
@@ -755,7 +755,7 @@
     ice: { name: 'Ice', fn: () => '#bfeaff' },
     space: { name: 'Deep space', fn: (x, y, W, H, r) => r() < 0.07 ? '#f4f1ea' : '#140f2e' },
     garden: { name: 'Garden', fn: (x, y, W, H) => y < H * 0.6 ? '#bfe8ff' : '#7cd36a' },
-    playroom: { name: 'Playroom', fn: () => '#ffe6a8' },
+    playroom: { name: 'Hollow', fn: () => null },
   });
   const K = [];
   K.push({
@@ -1069,6 +1069,31 @@
   }
   const SETS = { adult: assemble(D, 200), kid: assemble(K, 60) };
 
+  function mixHex(hex, amt) {
+    const n = parseInt(hex.slice(1), 16), t = amt < 0 ? 0 : 255, p = Math.abs(amt);
+    const f = v => Math.round(v + (t - v) * p);
+    return '#' + [f((n >> 16) & 255), f((n >> 8) & 255), f(n & 255)].map(v => v.toString(16).padStart(2, '0')).join('');
+  }
+  // Harder adult levels split colors into tones: more colors means more of them start buried.
+  const TONE_BGS = new Set(['sky', 'red', 'teal', 'mint', 'lavender', 'night', 'range']);
+  function toneSplit(g, W, H, rows, L, rnd, bgKey) {
+    const bgTones = !TONE_BGS.has(bgKey) || L < 15 ? 1 : L < 60 ? 2 : 3;
+    const subjectShade = L >= 40;
+    const ph = rnd() * 6.28, pv = rnd() * 6.28, cut = (W + H) / 2 + (rnd() - 0.5) * 6;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = y * W + x, c = g[i];
+      if (c === null) continue;
+      if (rows[y][x] === '.') {
+        if (bgTones < 2) continue;
+        const v = Math.sin(x * 0.55 + ph) * Math.cos(y * 0.5 + pv) + Math.sin((x + y) * 0.21 + pv) * 0.5;
+        if (v > 0.45) g[i] = mixHex(c, 0.28);
+        else if (bgTones > 2 && v < -0.6) g[i] = mixHex(c, -0.22);
+      } else if (subjectShade && x + y + Math.sin(x * 0.9 + ph) * 1.5 > cut) {
+        g[i] = mixHex(c, -0.2);
+      }
+    }
+  }
+
   function makeLevel(L, rnd, set) {
     const list = SETS[set || 'adult'];
     const spec = list[L % list.length];
@@ -1085,6 +1110,7 @@
         g[y * W + x] = hex;
       }
     }
+    if ((set || 'adult') === 'adult') toneSplit(g, W, H, rows, L, rnd, spec.bgKey);
     return { name: spec.label, W, H, g };
   }
 

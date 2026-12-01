@@ -154,7 +154,7 @@ function buildLevel(L) {
 
   // Peel the picture in a playable order to decide the tile sequence.
   const sim = { W, H, EW, EH, start: lv.start, cells: a.g.slice() };
-  const minC = kid ? 4 : 6, maxC = kid ? Math.min(16, 8 + Math.floor(L / 8)) : Math.min(40, 12 + Math.floor(L / 5));
+  const minC = kid ? 4 : Math.min(14, 6 + Math.floor(L / 10)), maxC = kid ? Math.min(16, 8 + Math.floor(L / 8)) : Math.min(45, 16 + Math.floor(L / 4));
   const chunks = [];
   let left = lv.total;
   while (left > 0) {
@@ -175,6 +175,16 @@ function buildLevel(L) {
     if (prevChunk && prevChunk.color === color && prevChunk.total + removed.length <= 45) {
       prevChunk.total += removed.length; prevChunk.cells.push(...removed);
     } else chunks.push({ color, total: removed.length, cells: removed });
+  }
+
+  // Adult levels: scramble the order so the front of the tray isn't always what's reachable.
+  // The scramble window grows with the level, which is what makes later levels losable.
+  if (!kid) {
+    const d = window.__disorder != null ? window.__disorder : Math.min(20, 5 + Math.floor(L / 8));
+    for (let i = 0; i < chunks.length; i++) {
+      const j = i + Math.floor(rnd() * (d + 1));
+      if (j < chunks.length) { const t = chunks[i]; chunks[i] = chunks[j]; chunks[j] = t; }
+    }
   }
 
   // Deal into columns, row by row, shuffling within each row.
@@ -259,10 +269,19 @@ function extCenter(e) {
   const { EW, cs } = lv;
   return { x: lv.bx + ((e % EW) + 0.5) * cs, y: lv.by + (((e / EW) | 0) + 0.5) * cs };
 }
-function slotPos(i) { return { x: SLOT.x0 + i * (SLOT.s + SLOT.gap), y: SLOT.y }; }
+// Regular slots, plus one dashed extra slot after them.
+function baseSlots() {
+  if (window.__slots) return window.__slots;
+  return kid ? 5 : (level < 8 ? 5 : level < 150 ? 4 : 3);
+}
+function slotPos(i) {
+  const n = baseSlots() + 1;
+  const x0 = (VW - (n * SLOT.s + (n - 1) * SLOT.gap)) / 2;
+  return { x: x0 + i * (SLOT.s + SLOT.gap), y: SLOT.y };
+}
 function tilePos(t) { return { x: TRAY.x0 + t.col * (TRAY.s + TRAY.gapX), y: TRAY.y + t.ry * (TRAY.s + TRAY.gapY) }; }
 function curSpeed() { return autoFast ? 2 : speed; }
-function slotCount() { return extraOpen ? SLOT.n : SLOT.n - 1; }
+function slotCount() { return baseSlots() + (extraOpen ? 1 : 0); }
 function freeSlots() { let n = 0; for (let i = 0; i < slotCount(); i++) if (!slots[i]) n++; return n; }
 
 function groupOf(t) {
@@ -710,7 +729,7 @@ function drawHole() {
 
 function drawSlots() {
   // connectors for linked slots
-  for (let i = 0; i < SLOT.n - 1; i++) {
+  for (let i = 0; i < baseSlots(); i++) {
     const a = slots[i], b = slots[i + 1];
     if (a && b && a.gid && a.gid === b.gid && a.anim >= 1 && b.anim >= 1) {
       const p = slotPos(i);
@@ -718,10 +737,10 @@ function drawSlots() {
       rrect(p.x + SLOT.s / 2, p.y + SLOT.s / 2 - 7, SLOT.s + SLOT.gap, 12, 6); ctx.fill();
     }
   }
-  for (let i = 0; i < SLOT.n; i++) {
+  for (let i = 0; i <= baseSlots(); i++) {
     const p = slotPos(i);
     const s = slots[i];
-    const extra = i === SLOT.n - 1;
+    const extra = i === baseSlots();
     if (extra && !extraOpen) {
       ctx.save();
       ctx.setLineDash([5, 4]);
@@ -766,25 +785,27 @@ function drawTray() {
   ctx.beginPath(); ctx.rect(0, TRAY.y - 14, VW, VH - TRAY.y + 14); ctx.clip();
   const maxShow = 4;
   const now = performance.now() / 1000;
+  const ties = [], seenG = new Set();
+  lv.cols.forEach(col => col.forEach((t, i) => {
+    if (!t.gid || seenG.has(t.gid)) return;
+    seenG.add(t.gid);
+    const g = groupOf(t).map(m => ({ t: m, r: lv.cols[m.col].indexOf(m) }));
+    for (let k = 1; k < g.length; k++) ties.push([g[0], g[k]]);
+  }));
   for (let r = maxShow - 1; r >= 0; r--) {
-    // connectors first
-    for (const col of lv.cols) {
-      const t = col[r];
-      if (!t || !t.gid) continue;
-      const g = groupOf(t);
-      for (const o of g) {
-        if (o === t) continue;
-        const pa = tilePos(t), pb = tilePos(o);
-        if (o.col > t.col || (o.col === t.col && lv.cols[o.col].indexOf(o) > r)) {
-          const acc = accessible(t);
-          ctx.globalAlpha = acc ? 1 : 0.75;
-          ctx.fillStyle = shade(t.color, -0.25);
-          if (o.col !== t.col) { rrect(pa.x + TRAY.s / 2, pa.y + TRAY.s / 2 - 8, pb.x - pa.x, 14, 7); }
-          else { rrect(pa.x + TRAY.s / 2 - 7, pa.y + TRAY.s / 2, 14, pb.y - pa.y, 7); }
-          ctx.fill();
-          ctx.globalAlpha = 1;
-        }
-      }
+    // ties: drawn center to center (slanted when the partner sits lower),
+    // just before the shallower of the two tiles so it shows over the deeper one.
+    for (const [a, b] of ties) {
+      if (Math.min(a.r, b.r) !== r) continue;
+      const pa = tilePos(a.t), pb = tilePos(b.t);
+      const x1 = pa.x + TRAY.s / 2, y1 = pa.y + TRAY.s / 2, x2 = pb.x + TRAY.s / 2, y2 = pb.y + TRAY.s / 2;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#1d130e'; ctx.lineWidth = 22;
+      ctx.beginPath(); ctx.moveTo(x1, y1 + 3); ctx.lineTo(x2, y2 + 3); ctx.stroke();
+      ctx.strokeStyle = a.t.color; ctx.lineWidth = 16;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.strokeStyle = shade(a.t.color, 0.35); ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(x1, y1 - 3); ctx.lineTo(x2, y2 - 3); ctx.stroke();
     }
     for (const col of lv.cols) {
       const t = col[r];
@@ -808,9 +829,10 @@ function drawTray() {
       }
       const bob = acc && state === 'play' ? Math.sin(now * 3 + t.col) * 1.2 : 0;
       drawTileFace(x, y + bob, TRAY.s, t.color, String(t.total), 1);
-      if (!acc) { ctx.fillStyle = 'rgba(43,29,22,.42)'; rrect(x, y, TRAY.s, TRAY.s, TRAY.s * 0.2); ctx.fill(); }
+      // Front-row tiles stay bright even when tied to a buried partner; the tie shows why.
+      if (!acc && r > 0) { ctx.fillStyle = 'rgba(43,29,22,.42)'; rrect(x, y, TRAY.s, TRAY.s, TRAY.s * 0.2); ctx.fill(); }
       if (acc && state === 'play') button(x, y, TRAY.s, TRAY.s, () => takeTile(t));
-      else if (state === 'play') button(x, y, TRAY.s, TRAY.s, () => shake(t));
+      else if (state === 'play') button(x, y, TRAY.s, TRAY.s, () => groupOf(t).forEach(shake));
     }
   }
   ctx.restore();
@@ -1052,4 +1074,4 @@ startLevel(level);
 requestAnimationFrame(frame);
 
 // test hook
-window.__cc = { setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
+window.__cc = { canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
