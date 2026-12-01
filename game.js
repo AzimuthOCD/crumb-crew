@@ -140,8 +140,8 @@ function exposedColors(lv) {
 // ---------- level generation ----------
 let tileId = 1;
 function buildLevel(L) {
-  const rnd = mulberry32(L * 7919 + 13);
-  const a = window.CC_LEVELS.makeLevel(L, rnd);
+  const rnd = mulberry32(L * 7919 + 13 + (kid ? 777777 : 0));
+  const a = window.CC_LEVELS.makeLevel(L, rnd, kid ? 'kid' : 'adult');
   const W = a.W, H = a.H, EW = W + 2, EH = H + 2;
   const cs = BOARD.size / Math.max(EW, EH);
   const lv = {
@@ -154,7 +154,7 @@ function buildLevel(L) {
 
   // Peel the picture in a playable order to decide the tile sequence.
   const sim = { W, H, EW, EH, start: lv.start, cells: a.g.slice() };
-  const minC = 6, maxC = Math.min(40, 12 + Math.floor(L / 5));
+  const minC = kid ? 4 : 6, maxC = kid ? Math.min(16, 8 + Math.floor(L / 8)) : Math.min(40, 12 + Math.floor(L / 5));
   const chunks = [];
   let left = lv.total;
   while (left > 0) {
@@ -190,7 +190,7 @@ function buildLevel(L) {
   }
 
   // Locks and keys.
-  const nLocks = L < 4 ? 0 : Math.min(3, 1 + Math.floor(L / 45));
+  const nLocks = kid || L < 4 ? 0 : Math.min(3, 1 + Math.floor(L / 45));
   const used = new Set();
   for (let j = 0; j < nLocks; j++) {
     let i = Math.floor(chunks.length * (0.08 + 0.3 * rnd()));
@@ -207,7 +207,7 @@ function buildLevel(L) {
   }
 
   // Linked pairs.
-  const linkP = Math.min(0.4, 0.12 + 0.003 * L);
+  const linkP = kid ? (L < 10 ? 0 : 0.08) : Math.min(0.4, 0.12 + 0.003 * L);
   let gid = 1;
   if (L > 0) {
     const maxRows = Math.max(...cols.map(c => c.length));
@@ -229,16 +229,29 @@ function buildLevel(L) {
 
 // ---------- game state ----------
 let lv, slots, ants, claimed, state, extraOpen, stuckT, winT, fx, speed = 1, flyKeys, confetti, autoFast = false;
-let level = 0;
-try { level = parseInt(localStorage.getItem('crumbcrew.level') || '0', 10) || 0; } catch (e) { }
+let level = 0, kid = false, gate = null;
+// Kid mode ("Owen") has its own picture set and its own saved level.
+const levelKey = () => kid ? 'crumbcrew.kidLevel' : 'crumbcrew.level';
+function savedLevel() { try { return parseInt(localStorage.getItem(levelKey()) || '0', 10) || 0; } catch (e) { return 0; } }
+try { kid = localStorage.getItem('crumbcrew.kid') === '1'; } catch (e) { }
+level = savedLevel();
+function setKid(on) {
+  kid = on;
+  try { localStorage.setItem('crumbcrew.kid', on ? '1' : '0'); } catch (e) { }
+  startLevel(savedLevel());
+}
+function newGate() {
+  const a = 12 + Math.floor(Math.random() * 38), b = 13 + Math.floor(Math.random() * 37);
+  gate = { a, b, input: '', wrong: 0 };
+}
 try { speed = localStorage.getItem('crumbcrew.speed') === '2' ? 2 : 1; } catch (e) { }
 
 function startLevel(L) {
   level = L;
-  try { localStorage.setItem('crumbcrew.level', String(L)); } catch (e) { }
+  try { localStorage.setItem(levelKey(), String(L)); } catch (e) { }
   lv = buildLevel(L);
   slots = new Array(SLOT.n).fill(null);
-  ants = []; claimed = new Set(); state = 'play'; extraOpen = false;
+  ants = []; claimed = new Set(); state = 'play'; extraOpen = kid;
   stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = []; autoFast = false;
 }
 
@@ -306,6 +319,20 @@ function unlock(key, fromCell) {
     const p = tilePos(t);
     flyKeys.push({ key, x0: lv.bx + (px + 1.5) * lv.cs, y0: lv.by + (py + 1.5) * lv.cs, x1: p.x + TRAY.s / 2, y1: p.y + TRAY.s / 2, t: 0, tile: t });
     return;
+  }
+}
+
+// Kid mode never shows a lose screen: stuck crews walk back to the tray instead.
+function rescue() {
+  for (let i = 0; i < slots.length; i++) {
+    const s = slots[i];
+    if (!s || s.sent >= s.total || !s.blocked) continue;
+    let ci = 0;
+    for (let c = 1; c < 4; c++) if (lv.cols[c].length < lv.cols[ci].length) ci = c;
+    lv.cols[ci].unshift({ id: tileId++, color: s.color, total: s.total - s.done, gid: 0, lock: null, col: ci, ry: -1 });
+    const p = slotPos(i);
+    fx.push({ kind: 'pop', x: p.x + SLOT.s / 2, y: p.y + SLOT.s / 2, color: s.color, t: 0, life: 0.45 });
+    slots[i] = null;
   }
 }
 
@@ -405,6 +432,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ---------- update ----------
 function update(dt) {
+  if (gate) return;
   const gdt = dt * curSpeed();
   for (const f of fx) f.t += dt;
   fx = fx.filter(f => f.t < f.life);
@@ -505,7 +533,9 @@ function update(dt) {
     for (const col of lv.cols) for (const t of col) if (accessible(t) && groupOf(t).length <= free) { stuck = false; break; }
   }
   stuckT = stuck ? stuckT + dt : 0;
-  if (stuckT > 0.9) state = 'lose';
+  if (stuckT > 0.9) {
+    if (kid) { rescue(); stuckT = 0; } else state = 'lose';
+  }
 }
 
 // ---------- drawing ----------
@@ -797,7 +827,8 @@ function drawHeader() {
   ctx.textBaseline = 'middle';
   ctx.font = '900 22px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
   ctx.fillStyle = '#ffe1be';
-  ctx.fillText(`Level ${level % window.CC_LEVELS.count + 1} / ${window.CC_LEVELS.count}`, VW / 2, 24);
+  const total = window.CC_LEVELS.count(kid ? 'kid' : 'adult');
+  ctx.fillText(`Level ${level % total + 1} / ${total}`, VW / 2, 24);
   ctx.font = '700 12px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(255,225,190,.6)';
   const pct = Math.round(100 * (1 - lv.remaining / lv.total));
@@ -811,6 +842,26 @@ function drawHeader() {
   ctx.fillStyle = '#ffe1be';
   ctx.beginPath(); ctx.moveTo(44, 19); ctx.lineTo(46, 30); ctx.lineTo(36, 26); ctx.closePath(); ctx.fill();
   button(14, 10, 42, 42, () => startLevel(level));
+
+  // Owen (kid mode) button
+  const ox0 = 62, ow = 52;
+  if (kid) {
+    const g = ctx.createLinearGradient(ox0, 10, ox0 + ow, 52);
+    g.addColorStop(0, '#2f9bff'); g.addColorStop(0.5, '#a35cff'); g.addColorStop(1, '#ff7eb6');
+    ctx.fillStyle = g;
+  } else ctx.fillStyle = '#6b4a35';
+  rrect(ox0, 10, ow, 42, 12); ctx.fill();
+  if (kid) {
+    ctx.fillStyle = '#ffd23f';
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 3 : 7, a = -Math.PI / 2 + i * Math.PI / 5;
+      ctx.lineTo(ox0 + ow - 9 + Math.cos(a) * r, 19 + Math.sin(a) * r);
+    }
+    ctx.fill();
+  }
+  numText('Owen', ox0 + ow / 2, 33, 14, '#ffe1be');
+  button(ox0, 10, ow, 42, () => { if (kid) newGate(); else setKid(true); });
 
   // sound + haptics toggle
   const sx = VW - 118;
@@ -886,10 +937,10 @@ function drawOverlay() {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = '#2a1a12';
   ctx.font = '900 28px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
-  ctx.fillText(state === 'win' ? 'Picture hauled!' : 'Colony jammed', VW / 2, y + 44);
+  ctx.fillText(state === 'win' ? (kid ? 'Great job, Owen!' : 'Picture hauled!') : (kid ? 'Oops, stuck!' : 'Colony jammed'), VW / 2, y + 44);
   ctx.font = '600 14px system-ui, sans-serif';
   ctx.fillStyle = '#6b4a35';
-  ctx.fillText(state === 'win' ? `${lv.name} is all packed away.` : 'No free slot and no block the crews can reach.', VW / 2, y + 78);
+  ctx.fillText(state === 'win' ? `${lv.name} is all packed away.` : (kid ? 'Let\'s try that one again!' : 'No free slot and no block the crews can reach.'), VW / 2, y + 78);
   const bx = x + 40, bw = w - 80;
   let by = y + 104;
   const big = (label, color, fn) => {
@@ -906,6 +957,54 @@ function drawOverlay() {
     if (!extraOpen) big('Open extra slot', '#f28c28', () => { extraOpen = true; state = 'play'; stuckT = 0; });
     big('Try again', '#2f6fd0', () => startLevel(level));
   }
+}
+
+function drawGate() {
+  if (!gate) return;
+  buttons = []; // the gate captures every tap
+  ctx.fillStyle = 'rgba(20,12,8,.8)';
+  ctx.fillRect(0, 0, VW, VH);
+  const w = 320, h = 520, x = (VW - w) / 2, y = 140;
+  ctx.fillStyle = '#1d130e'; rrect(x, y + 6, w, h, 24); ctx.fill();
+  ctx.fillStyle = '#f6e6d2'; rrect(x, y, w, h, 24); ctx.fill();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#2a1a12';
+  ctx.font = '900 20px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
+  ctx.fillText('Grown-ups only', VW / 2, y + 34);
+  ctx.font = '600 13px system-ui, sans-serif';
+  ctx.fillStyle = gate.wrong ? '#c8202f' : '#6b4a35';
+  ctx.fillText(gate.wrong ? 'Not quite. Here is a new one.' : 'Solve this to turn off kid mode.', VW / 2, y + 60);
+  ctx.fillStyle = '#2a1a12';
+  ctx.font = '900 34px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
+  ctx.fillText(`${gate.a} + ${gate.b} = ?`, VW / 2, y + 104);
+  // answer field
+  ctx.fillStyle = '#fff'; rrect(x + 70, y + 132, w - 140, 48, 12); ctx.fill();
+  ctx.fillStyle = '#2a1a12';
+  ctx.font = '900 28px ui-rounded, "SF Pro Rounded", system-ui, sans-serif';
+  ctx.fillText(gate.input || ' ', VW / 2, y + 157);
+  // keypad
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'OK'];
+  const kw = 76, kh = 52, gx = (VW - (kw * 3 + 12 * 2)) / 2, gy = y + 196;
+  keys.forEach((k, i) => {
+    const kx = gx + (i % 3) * (kw + 12), ky = gy + Math.floor(i / 3) * (kh + 10);
+    const col = k === 'OK' ? '#5dbb4c' : k === 'C' ? '#e5484d' : '#6b4a35';
+    ctx.fillStyle = shade(col, -0.3); rrect(kx, ky + 4, kw, kh, 12); ctx.fill();
+    ctx.fillStyle = col; rrect(kx, ky, kw, kh, 12); ctx.fill();
+    numText(k, kx + kw / 2, ky + kh / 2, 22);
+    button(kx, ky, kw, kh, () => {
+      if (k === 'C') gate.input = '';
+      else if (k === 'OK') {
+        if (parseInt(gate.input, 10) === gate.a + gate.b) { gate = null; setKid(false); }
+        else { const n = gate.wrong + 1; newGate(); gate.wrong = n; }
+      } else if (gate.input.length < 3) gate.input += k;
+    });
+  });
+  // cancel keeps kid mode on
+  const cy = gy + 4 * (kh + 10) + 4;
+  ctx.font = '700 15px system-ui, sans-serif';
+  ctx.fillStyle = '#6b4a35';
+  ctx.fillText('Cancel', VW / 2, cy + 14);
+  button(VW / 2 - 60, cy, 120, 30, () => { gate = null; });
 }
 
 function render() {
@@ -926,6 +1025,7 @@ function render() {
   drawFx();
   drawOverlay();
   drawUpdateButton();
+  drawGate();
 }
 
 // ---------- input ----------
@@ -952,4 +1052,4 @@ startLevel(level);
 requestAnimationFrame(frame);
 
 // test hook
-window.__cc = { showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
+window.__cc = { setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };

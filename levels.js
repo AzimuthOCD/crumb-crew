@@ -746,27 +746,332 @@
     d.rows = g.map(r => r.join(''));
   }
 
-  // ---------- assemble 200 levels ----------
-  const LEVELS = [];
-  const seen = new Set();
-  for (let v = 0; LEVELS.length < 200 && v < 40; v++) {
-    for (let i = 0; i < D.length && LEVELS.length < 200; i++) {
-      const d = D[i];
-      const combos = d.pals.length * d.bgs.length;
-      if (v >= Math.max(combos, 1)) continue;
-      const pal = d.pals[v % d.pals.length];
-      const bgKey = d.bgs[(v + Math.floor(v / d.pals.length)) % d.bgs.length];
-      const key = d.name + '|' + pal.label + '|' + bgKey;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const bg = BG[bgKey];
-      const label = [d.name, pal.label, bg.name].filter(Boolean).join(' · ');
-      LEVELS.push({ design: d, pal, bgKey, label });
-    }
-  }
+  // ---------- Owen's kid-mode designs ----------
+  Object.assign(BG, {
+    snow: { name: 'Snow day', fn: (x, y, W, H, r) => r() < 0.08 ? '#f4f1ea' : '#d6ebff' },
+    xmas: { name: 'Silent night', fn: (x, y, W, H, r) => r() < 0.07 ? '#f4f1ea' : '#1e2a5a' },
+    evergreen: { name: 'Evergreen', fn: () => '#1f6a3a' },
+    frozen: { name: 'Frozen', fn: (x, y, W, H, r) => r() < 0.06 ? '#8fd0f5' : '#1f4a8e' },
+    ice: { name: 'Ice', fn: () => '#bfeaff' },
+    space: { name: 'Deep space', fn: (x, y, W, H, r) => r() < 0.07 ? '#f4f1ea' : '#140f2e' },
+    garden: { name: 'Garden', fn: (x, y, W, H) => y < H * 0.6 ? '#bfe8ff' : '#7cd36a' },
+    playroom: { name: 'Playroom', fn: () => '#ffe6a8' },
+  });
+  const K = [];
+  K.push({
+    name: 'Grumpy Green Guy',
+    rows: G(20, 20, P => {
+      P.rect(5, 2, 10, 4, 'R'); P.rect(8, 1, 8, 1, 'R'); P.rect(13, 0, 4, 1, 'R');
+      P.pts([[17, 0], [18, 0], [17, 1], [18, 1]], 'W');
+      P.rect(4, 6, 12, 1, 'W');
+      P.fill((x, y) => y >= 7 && ((x - 9.5) / 6.6) ** 2 + ((y - 12) / 5.6) ** 2 <= 1, 'G');
+      P.pts([[3, 12], [16, 12], [3, 13], [16, 13], [4, 15], [15, 15]], 'g');
+      P.pts([[5, 9], [6, 9], [13, 9], [14, 9]], 'g');
+      P.pts([[6, 10], [7, 10], [12, 10], [13, 10]], 'Y');
+      P.pts([[7, 10], [12, 10]], 'r');
+      P.rect(6, 14, 8, 1, 'k'); P.pts([[5, 13], [14, 13]], 'k');
+      P.rect(7, 17, 6, 3, 'G');
+    }),
+    pals: [{ label: '', R: '#d42a2a', W: '#f4f1ea', G: '#7bbf2a', g: '#4f8a1a', Y: '#ffe14d', r: '#c21f1f', k: '#2b3a12' }],
+    bgs: ['snow', 'xmas', 'playroom'],
+  });
+  K.push({
+    name: 'Christmas tree',
+    rows: G(20, 20, P => {
+      P.fill((x, y) => y >= 3 && y <= 16 && Math.abs(x - 9.5) <= ((y - 3) % 5) * 0.9 + Math.floor((y - 3) / 5) * 1.7 + 0.6, 'T');
+      P.fill((x, y, c) => c === 'T' && (x * 7 + y * 3) % 11 === 0, 'O');
+      P.fill((x, y, c) => c === 'T' && (x * 5 + y * 7) % 13 === 0, 'B');
+      P.pts([[9, 0], [10, 0], [8, 1], [9, 1], [10, 1], [11, 1], [9, 2], [10, 2]], 'S');
+      P.rect(8, 17, 4, 2, 'K');
+    }),
+    pals: [{ label: '', T: '#1f8a3a', S: '#ffd23f', O: '#e5484d', B: '#2f9bff', K: '#8a5a3b' }],
+    bgs: ['snow', 'xmas', 'playroom'],
+  });
+  K.push({
+    name: 'Present',
+    rows: G(20, 20, P => {
+      P.rect(3, 8, 14, 11, 'B'); P.rect(2, 6, 16, 3, 'L');
+      P.rect(9, 6, 2, 13, 'R'); P.rect(3, 12, 14, 2, 'R');
+      P.ell(6.8, 4, 2.4, 1.6, 'R'); P.ell(12.2, 4, 2.4, 1.6, 'R'); P.pts([[9, 5], [10, 5]], 'R');
+    }),
+    pals: [
+      { label: 'Blue', B: '#2f6fd0', L: '#1f4a8e', R: '#ffd23f' },
+      { label: 'Red', B: '#e5484d', L: '#a8202f', R: '#2e9e5b' },
+      { label: 'Green', B: '#2e9e5b', L: '#1f6a3a', R: '#e5484d' },
+    ],
+    bgs: ['playroom', 'snow', 'evergreen'],
+  });
+  K.push({
+    name: 'Candy cane',
+    rows: G(20, 20, P => {
+      P.fill((x, y) => y <= 6 && (() => { const d = Math.hypot(x - 10, y - 6.5); return d >= 3 && d <= 5.2; })(), 'W');
+      P.rect(5, 6, 3, 14, 'W');
+      P.rect(13, 6, 3, 3, 'W');
+      P.fill((x, y, c) => c === 'W' && (x + y) % 4 < 2, 'R');
+    }),
+    pals: [{ label: '', W: '#f4f1ea', R: '#e5484d' }, { label: 'Mint', W: '#f4f1ea', R: '#2e9e5b' }],
+    bgs: ['evergreen', 'xmas', 'snow'],
+  });
+  K.push({
+    name: 'Snowman',
+    rows: G(20, 20, P => {
+      P.circ(9.5, 15, 4.6, 'W'); P.circ(9.5, 9.5, 3.4, 'W'); P.circ(9.5, 4.5, 2.7, 'W');
+      P.pts([[8, 4], [11, 4]], 'K'); P.pts([[10, 5], [11, 5]], 'O');
+      P.pts([[9, 9], [9, 11], [9, 14], [9, 16]], 'K');
+      P.rect(7, 7, 6, 1, 'R'); P.pts([[12, 8], [12, 9]], 'R');
+      P.line(6, 9, 2, 6, 'B'); P.line(13, 9, 17, 6, 'B');
+    }),
+    pals: [{ label: '', W: '#f4f1ea', K: '#2b2d31', O: '#ff9f1c', B: '#8a5a3b', R: '#2f9bff' }, { label: 'Red scarf', W: '#f4f1ea', K: '#2b2d31', O: '#ff9f1c', B: '#8a5a3b', R: '#e5484d' }],
+    bgs: ['ice', 'xmas', 'frozen'],
+  });
+  K.push({
+    name: 'Snowflake',
+    rows: G(21, 21, P => {
+      for (let k = 0; k < 6; k++) {
+        const a = k * Math.PI / 3 - Math.PI / 2, ca = Math.cos(a), sa = Math.sin(a);
+        P.line(10, 10, 10 + ca * 9.4, 10 + sa * 9.4, 'F');
+        for (const t of [4.5, 7]) {
+          const bx = 10 + ca * t, by = 10 + sa * t;
+          for (const s of [-1, 1]) {
+            const b = a + s * Math.PI / 3.2;
+            P.line(bx, by, bx + Math.cos(b) * 2.4, by + Math.sin(b) * 2.4, 'F');
+          }
+        }
+      }
+      P.circ(10, 10, 1.6, 'c');
+    }),
+    pals: [{ label: '', F: '#e9fbff', c: '#8fd0f5' }, { label: 'Sparkle', F: '#cdb8f0', c: '#f4f1ea' }],
+    bgs: ['frozen', 'space', 'frozen'],
+  });
+  K.push({
+    name: 'Ice castle',
+    rows: G(22, 18, P => {
+      P.rect(9, 5, 4, 12, 'I');
+      P.fill((x, y) => y <= 4 && Math.abs(x - 10.5) <= (y + 0.5) * 0.45, 'S');
+      P.rect(3, 9, 3, 8, 'I'); P.rect(16, 9, 3, 8, 'I');
+      P.fill((x, y) => y >= 5 && y <= 8 && (Math.abs(x - 4) <= (y - 4.5) * 0.45 || Math.abs(x - 17) <= (y - 4.5) * 0.45), 'S');
+      P.rect(1, 14, 20, 4, 'I');
+      P.rect(10, 13, 2, 5, 'd'); P.pts([[10, 7], [11, 7], [4, 11], [17, 11]], 'd');
+    }),
+    pals: [{ label: '', I: '#bfeaff', S: '#8fd0f5', d: '#2f6fd0' }],
+    bgs: ['frozen', 'space', 'xmas'],
+  });
+  K.push({
+    name: 'Laser sword',
+    rows: G(20, 20, P => {
+      P.line(6, 13, 18, 1, 'B', true);
+      P.line(6, 13, 18, 1, 'C');
+      P.line(2, 17, 5, 14, 'H', true);
+      P.pts([[3, 16], [5, 14]], 'K');
+    }),
+    pals: [
+      { label: 'Blue', B: '#2f9bff', C: '#e9f6ff', H: '#a9b4c2', K: '#2b2d31' },
+      { label: 'Green', B: '#22e05a', C: '#eaffef', H: '#a9b4c2', K: '#2b2d31' },
+      { label: 'Red', B: '#ff2a2a', C: '#ffe9e9', H: '#2b2d31', K: '#a9b4c2' },
+      { label: 'Purple', B: '#a35cff', C: '#f3e9ff', H: '#a9b4c2', K: '#2b2d31' },
+    ],
+    bgs: ['space', 'space', 'lair', 'night'],
+  });
+  K.push({
+    name: 'Laser duel',
+    rows: G(20, 20, P => {
+      P.line(4, 15, 16, 3, 'B', true); P.line(4, 15, 16, 3, 'C');
+      P.line(15, 15, 3, 3, 'R', true); P.line(16, 15, 4, 3, 'C');
+      P.line(1, 18, 3, 16, 'H', true); P.line(17, 18, 15, 16, 'H', true);
+    }),
+    pals: [{ label: '', B: '#2f9bff', R: '#ff2a2a', C: '#f4f1ea', H: '#a9b4c2' }, { label: 'Green vs red', B: '#22e05a', R: '#ff2a2a', C: '#f4f1ea', H: '#a9b4c2' }],
+    bgs: ['space', 'lair', 'night'],
+  });
+  K.push({
+    name: 'Star fighter',
+    rows: G(20, 20, P => {
+      P.line(9, 9, 2, 3, 'W', true); P.line(9, 12, 2, 17, 'W', true);
+      P.line(10, 9, 16, 3, 'W', true); P.line(10, 12, 16, 17, 'W', true);
+      P.rect(8, 1, 4, 18, 'W');
+      P.pts([[9, 0], [10, 0]], 'W');
+      P.rect(9, 6, 2, 2, 'K');
+      P.pts([[2, 3], [3, 3], [17, 3], [18, 3], [2, 17], [3, 17], [17, 17], [18, 17]], 'R');
+      P.pts([[9, 19], [10, 19], [8, 19], [11, 19]], 'O');
+    }),
+    pals: [{ label: '', W: '#dfe3e8', R: '#e5484d', K: '#2b2d31', O: '#ff9f1c' }],
+    bgs: ['space', 'night', 'space'],
+  });
+  K.push({
+    name: 'Beep-boop bot',
+    rows: G(20, 20, P => {
+      P.rect(4, 9, 2, 9, 'W'); P.rect(14, 9, 2, 9, 'W');
+      P.rect(6, 8, 8, 9, 'W');
+      P.fill((x, y) => y <= 8 && ((x - 9.5) / 4.6) ** 2 + ((y - 8.5) / 4.6) ** 2 <= 1, 'S');
+      P.rect(6, 7, 8, 1, 'B');
+      P.pts([[9, 5], [10, 5]], 'K'); P.set(12, 6, 'r');
+      P.rect(7, 10, 2, 4, 'B'); P.rect(11, 10, 2, 3, 'B');
+      P.rect(3, 18, 4, 1, 'B'); P.rect(13, 18, 4, 1, 'B');
+    }),
+    pals: [{ label: '', W: '#f4f1ea', S: '#c9ced4', B: '#2f6fd0', K: '#2b2d31', r: '#e5484d' }, { label: 'Red', W: '#f4f1ea', S: '#c9ced4', B: '#e5484d', K: '#2b2d31', r: '#2f9bff' }],
+    bgs: ['space', 'desert', 'playroom'],
+  });
+  K.push({
+    name: 'Battle moon',
+    rows: G(20, 20, P => {
+      P.circ(9.5, 9.5, 8.6, 'M');
+      P.fill((x, y, c) => c === 'M' && x > 11 && y > 4, 'm');
+      P.fill((x, y, c) => c !== '.' && y === 10, 'K');
+      P.circ(6, 6, 2.2, 'm'); P.set(6, 6, 'K');
+    }),
+    pals: [{ label: '', M: '#a9b4c2', m: '#7d868f', K: '#2b2d31' }],
+    bgs: ['space', 'night', 'space'],
+  });
+  K.push({
+    name: 'Space ranger',
+    rows: G(20, 20, P => {
+      P.ring(9.5, 10, 8.6, 9.6, 'V');
+      P.ell(9.5, 10, 6.6, 7.6, 'P');
+      P.ell(9.5, 11, 4.3, 4.9, 'F');
+      P.pts([[7, 8], [8, 8], [11, 8], [12, 8]], 'b');
+      P.pts([[8, 10], [11, 10]], 'K');
+      P.pts([[8, 13], [9, 14], [10, 14], [11, 13]], 'm');
+      P.rect(4, 17, 12, 2, 'G'); P.rect(3, 19, 14, 1, 'W');
+    }),
+    pals: [{ label: '', V: '#bfeaff', P: '#7b3fc4', F: '#f5c8a0', b: '#5c3520', K: '#2b2d31', m: '#c4643a', G: '#7ed321', W: '#f4f1ea' }],
+    bgs: ['space', 'sky', 'playroom'],
+  });
+  K.push({
+    name: 'Pup badge',
+    rows: G(20, 20, P => {
+      const shield = (inset) => (x, y) => y >= 1 + inset && y <= 18 - inset && Math.abs(x - 9.5) <= (y <= 11 ? 8.4 - inset : 8.4 - inset - (y - 11) * 1.25);
+      P.fill(shield(0), 'Y');
+      P.fill(shield(1.5), 'B');
+      P.ell(9.5, 12, 2.7, 2.1, 'W');
+      for (const [x, y] of [[6.6, 8.8], [8.5, 7], [10.5, 7], [12.4, 8.8]]) P.circ(x, y, 1.2, 'W');
+    }),
+    pals: [
+      { label: 'Police', Y: '#ffd23f', B: '#2f6fd0', W: '#f4f1ea' },
+      { label: 'Fire', Y: '#ffd23f', B: '#e5484d', W: '#f4f1ea' },
+      { label: 'Recycle', Y: '#ffd23f', B: '#2e9e5b', W: '#f4f1ea' },
+      { label: 'Sky', Y: '#ffd23f', B: '#ff7eb6', W: '#f4f1ea' },
+    ],
+    bgs: ['sky', 'playroom', 'garden', 'dawn'],
+  });
+  K.push({
+    name: 'Fire pup',
+    rows: G(20, 20, P => {
+      P.ell(3.6, 11, 1.9, 3.6, 'K'); P.ell(15.4, 11, 1.9, 3.6, 'K');
+      P.ell(9.5, 11.5, 5.6, 5.2, 'W');
+      P.pts([[6, 8], [13, 14], [7, 15], [12, 9]], 'K');
+      P.pts([[7, 10], [12, 10]], 'E');
+      P.pts([[9, 13], [10, 13]], 'K');
+      P.pts([[9, 15], [10, 15]], 'P');
+      P.rect(5, 3, 10, 3, 'R'); P.rect(3, 6, 14, 1, 'R'); P.pts([[9, 4], [10, 4]], 'Y');
+    }),
+    pals: [
+      { label: '', W: '#f4f1ea', K: '#2b2d31', E: '#5c3520', P: '#ff7eb6', R: '#e5484d', Y: '#ffd23f' },
+      { label: 'Police pup', W: '#d08a4a', K: '#5c3520', E: '#2b2d31', P: '#ff7eb6', R: '#2f6fd0', Y: '#ffd23f' },
+    ],
+    bgs: ['sky', 'playroom', 'garden'],
+  });
+  K.push({
+    name: 'Dog bone',
+    rows: G(20, 14, P => {
+      P.rect(5, 5, 10, 4, 'W');
+      for (const [x, y] of [[4, 5], [4, 8.5], [15, 5], [15, 8.5]]) P.circ(x, y, 2.1, 'W');
+      P.fill((x, y, c) => c === 'W' && y >= 9, 's');
+    }),
+    pals: [{ label: '', W: '#f4f1ea', s: '#d9cfbf' }],
+    bgs: ['playroom', 'garden', 'sky'],
+  });
+  K.push({
+    name: 'Blue fox',
+    rows: G(20, 20, P => {
+      P.fill((x, y) => y >= 1 && y <= 7 && (Math.abs(x - 4.5) <= (y - 1) * 0.55 || Math.abs(x - 14.5) <= (y - 1) * 0.55), 'B');
+      P.fill((x, y) => y >= 3 && y <= 7 && (Math.abs(x - 4.5) <= (y - 3) * 0.3 || Math.abs(x - 14.5) <= (y - 3) * 0.3), 'p');
+      P.ell(9.5, 11, 7, 5.6, 'B');
+      P.ell(9.5, 14, 3.6, 2.5, 'W');
+      P.pts([[9, 12], [10, 12]], 'K');
+      P.pts([[6, 9], [13, 9]], 'K'); P.pts([[6, 8], [13, 8]], 'W');
+    }),
+    pals: [{ label: '', B: '#3b8fe0', p: '#ff9ac0', W: '#f4f1ea', K: '#2b2d31' }],
+    bgs: ['garden', 'dawn', 'playroom'],
+  });
+  K.push({
+    name: 'Garden caterpillar',
+    rows: G(22, 16, P => {
+      [[3, 11], [6, 10.5], [9, 11], [12, 10.5]].forEach(([x, y], i) => P.circ(x, y, 2.1, i % 2 ? 'g' : 'G'));
+      P.circ(16.5, 8, 3, 'H');
+      P.pts([[15, 7], [18, 7]], 'K'); P.pts([[16, 9], [17, 9]], 'K');
+      P.line(15, 5, 14, 2, 'K'); P.line(18, 5, 19, 2, 'K');
+      for (const x of [3, 6, 9, 12]) P.set(x, 13.5, 'K');
+    }),
+    pals: [{ label: '', G: '#5dbb4c', g: '#2e9e5b', H: '#8bd346', K: '#2b2d31' }],
+    bgs: ['garden', 'sky', 'dawn'],
+  });
+  K.push({
+    name: 'Gingerbread pal',
+    rows: G(20, 20, P => {
+      P.circ(9.5, 4, 3.3, 'G');
+      P.rect(6, 7, 8, 7, 'G');
+      P.rect(2, 8, 4, 3, 'G'); P.rect(14, 8, 4, 3, 'G');
+      P.rect(6, 14, 3, 5, 'G'); P.rect(11, 14, 3, 5, 'G');
+      P.pts([[8, 3], [11, 3], [8, 5], [9, 6], [10, 6], [11, 5]], 'W');
+      P.rect(3, 8, 1, 3, 'W'); P.rect(16, 8, 1, 3, 'W'); P.rect(6, 17, 3, 1, 'W'); P.rect(11, 17, 3, 1, 'W');
+      P.pts([[9, 9], [10, 9], [9, 11], [10, 11]], 'R');
+    }),
+    pals: [{ label: '', G: '#b5651d', W: '#f4f1ea', R: '#e5484d' }],
+    bgs: ['snow', 'playroom', 'evergreen'],
+  });
+  K.push({
+    name: 'Red-nosed reindeer',
+    rows: G(20, 20, P => {
+      P.line(6, 6, 3, 1, 'A', true); P.line(4, 3, 2, 3, 'A');
+      P.line(13, 6, 16, 1, 'A', true); P.line(15, 3, 18, 3, 'A');
+      P.ell(4.5, 8, 2, 1.1, 'D'); P.ell(14.5, 8, 2, 1.1, 'D');
+      P.ell(9.5, 11, 4.6, 6.2, 'D');
+      P.ell(9.5, 15, 3, 2.2, 'd');
+      P.pts([[8, 9], [11, 9]], 'K');
+      P.circ(9.5, 14.2, 1.4, 'R');
+    }),
+    pals: [{ label: '', A: '#d9b382', D: '#8a5a3b', d: '#b0804f', K: '#2b2d31', R: '#ff2a2a' }],
+    bgs: ['snow', 'xmas', 'evergreen'],
+  });
+  K.push({
+    name: 'Ornament',
+    rows: G(20, 20, P => {
+      P.circ(9.5, 11.5, 7.2, 'O');
+      P.fill((x, y, c) => c === 'O' && (y === 10 || y === 13 || (y === 11 && x % 2 === 0) || (y === 12 && x % 2 === 1)), 'S');
+      P.rect(8, 3, 4, 2, 'S'); P.pts([[9, 1], [10, 1], [8, 2], [11, 2]], 'S');
+      P.pts([[6, 7], [6, 8], [7, 6]], 'W');
+    }),
+    pals: [
+      { label: 'Red', O: '#e5484d', S: '#ffd23f', W: '#f4f1ea' },
+      { label: 'Blue', O: '#2f6fd0', S: '#c9ced4', W: '#f4f1ea' },
+      { label: 'Purple', O: '#8e5bd6', S: '#ffd23f', W: '#f4f1ea' },
+    ],
+    bgs: ['evergreen', 'xmas', 'snow'],
+  });
+  K.push(D.find(d => d.name === 'Rocket'));
 
-  function makeLevel(L, rnd) {
-    const spec = LEVELS[L % LEVELS.length];
+  // ---------- assemble level lists ----------
+  function assemble(designs, total) {
+    const out = [], seen = new Set();
+    for (let v = 0; out.length < total && v < 40; v++) {
+      for (let i = 0; i < designs.length && out.length < total; i++) {
+        const d = designs[i];
+        if (v >= d.pals.length * d.bgs.length) continue;
+        const pal = d.pals[v % d.pals.length];
+        const bgKey = d.bgs[(v + Math.floor(v / d.pals.length)) % d.bgs.length];
+        const key = d.name + '|' + pal.label + '|' + bgKey;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const label = [d.name, pal.label, BG[bgKey].name].filter(Boolean).join(' · ');
+        out.push({ design: d, pal, bgKey, label });
+      }
+    }
+    return out;
+  }
+  const SETS = { adult: assemble(D, 200), kid: assemble(K, 60) };
+
+  function makeLevel(L, rnd, set) {
+    const list = SETS[set || 'adult'];
+    const spec = list[L % list.length];
     const rows = spec.design.rows;
     const H = rows.length, W = rows[0].length;
     const bgf = spec.bgKey === 'camo' ? camo(W, H, rnd) : BG[spec.bgKey].fn;
@@ -783,5 +1088,5 @@
     return { name: spec.label, W, H, g };
   }
 
-  window.CC_LEVELS = { count: LEVELS.length, makeLevel, list: LEVELS };
+  window.CC_LEVELS = { count: set => SETS[set || 'adult'].length, makeLevel, list: SETS.adult, kidList: SETS.kid };
 })();
