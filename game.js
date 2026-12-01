@@ -307,6 +307,7 @@ function takeTile(t) {
   if (state !== 'play' || !accessible(t)) return false;
   const g = groupOf(t).sort((a, b) => a.col - b.col || lv.cols[a.col].indexOf(a) - lv.cols[b.col].indexOf(b));
   if (freeSlots() < g.length) { shake(t); return false; }
+  if (fxOn) haptic();
   // Prefer a contiguous run of free slots so linked tiles sit side by side.
   const n = slotCount();
   let startI = -1;
@@ -408,11 +409,11 @@ function pop() {
   lastPop = now;
   popN++;
   // A short downward pitch blip with a soft click on top reads as a "pop".
-  const base = 200 + (popN % 5) * 22 + Math.random() * 16;
+  const base = 360 + (popN % 5) * 38 + Math.random() * 28;
   const o = actx.createOscillator(), g = actx.createGain();
   o.type = 'sine';
-  o.frequency.setValueAtTime(base * 1.7, now);
-  o.frequency.exponentialRampToValueAtTime(base * 0.5, now + 0.09);
+  o.frequency.setValueAtTime(base * 1.8, now);
+  o.frequency.exponentialRampToValueAtTime(base * 0.52, now + 0.08);
   g.gain.setValueAtTime(0.0001, now);
   g.gain.exponentialRampToValueAtTime(0.32, now + 0.004);
   g.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
@@ -422,7 +423,7 @@ function pop() {
   const buf = actx.createBuffer(1, len, actx.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 3;
   const n = actx.createBufferSource(), ng = actx.createGain(), f = actx.createBiquadFilter();
-  f.type = 'bandpass'; f.frequency.value = 900;
+  f.type = 'bandpass'; f.frequency.value = 1600;
   ng.gain.value = 0.12;
   n.buffer = buf; n.connect(f).connect(ng).connect(actx.destination);
   n.start(now);
