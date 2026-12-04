@@ -56,6 +56,7 @@ const ease = t => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 
 // ---------- UI tokens ----------
 // A cut through an ant farm: soil above, dug-out chambers below, amber for progress.
+const TIER_COLOR = [null, '#ffb547', '#ff5a4e'];
 const UI = {
   soil: '#33211a', soilDeep: '#1f140d', loam: '#4a3122', loamHi: '#5f402d',
   chamber: '#170e09', nook: '#26180f', amber: '#ffb547', bone: '#f2dcc2',
@@ -165,7 +166,8 @@ function buildLevel(L) {
 
   // Peel the picture in a playable order to decide the tile sequence.
   const sim = { W, H, EW, EH, start: lv.start, cells: a.g.slice() };
-  const minC = kid ? 4 : Math.min(14, 6 + Math.floor(L / 10)), maxC = kid ? Math.min(16, 8 + Math.floor(L / 8)) : Math.min(45, 16 + Math.floor(L / 4));
+  const df = kid ? null : window.CC_LEVELS.difficulty(L);
+  const minC = kid ? 4 : df.minC, maxC = kid ? Math.min(16, 8 + Math.floor(L / 8)) : df.maxC;
   const chunks = [];
   let left = lv.total;
   while (left > 0) {
@@ -191,7 +193,7 @@ function buildLevel(L) {
   // Adult levels: scramble the order so the front of the tray isn't always what's reachable.
   // The scramble window grows with the level, which is what makes later levels losable.
   if (!kid) {
-    const d = window.__disorder != null ? window.__disorder : Math.min(20, 5 + Math.floor(L / 8));
+    const d = window.__disorder != null ? window.__disorder : df.disorder;
     for (let i = 0; i < chunks.length; i++) {
       const j = i + Math.floor(rnd() * (d + 1));
       if (j < chunks.length) { const t = chunks[i]; chunks[i] = chunks[j]; chunks[j] = t; }
@@ -211,7 +213,7 @@ function buildLevel(L) {
   }
 
   // Locks and keys.
-  const nLocks = kid || L < 4 ? 0 : Math.min(3, 1 + Math.floor(L / 45));
+  const nLocks = kid ? 0 : Math.min(KEY_ORDER.length, df.locks);
   const used = new Set();
   for (let j = 0; j < nLocks; j++) {
     let i = Math.floor(chunks.length * (0.08 + 0.3 * rnd()));
@@ -228,7 +230,7 @@ function buildLevel(L) {
   }
 
   // Linked pairs.
-  const linkP = kid ? (L < 10 ? 0 : 0.08) : Math.min(0.4, 0.12 + 0.003 * L);
+  const linkP = kid ? (L < 10 ? 0 : 0.08) : df.linkP;
   let gid = 1;
   if (L > 0) {
     const maxRows = Math.max(...cols.map(c => c.length));
@@ -245,10 +247,12 @@ function buildLevel(L) {
   }
   for (const c of cols) c.forEach((t, i) => { t.ry = i + 1.5; });
   lv.cols = cols;
+  lv.tier = df ? df.tier : 0; lv.tierName = df ? df.name : '';
   return lv;
 }
 
 // ---------- game state ----------
+let introT = 9;
 let lv, slots, ants, claimed, state, extraOpen, stuckT, winT, fx, speed = 1, flyKeys, confetti, autoFast = false;
 let level = 0, kid = false, gate = null;
 // Kid mode ("Owen") has its own picture set and its own saved level.
@@ -273,7 +277,7 @@ function startLevel(L) {
   lv = buildLevel(L);
   slots = new Array(SLOT.n).fill(null);
   ants = []; claimed = new Set(); state = 'play'; extraOpen = kid;
-  stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = []; autoFast = false;
+  stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = []; autoFast = false; introT = 0;
 }
 
 function extCenter(e) {
@@ -283,7 +287,7 @@ function extCenter(e) {
 // Regular slots, plus one dashed extra slot after them.
 function baseSlots() {
   if (window.__slots) return window.__slots;
-  return kid ? 5 : (level < 8 ? 5 : 4);
+  return kid ? 5 : window.CC_LEVELS.difficulty(level % window.CC_LEVELS.count('adult')).slots;
 }
 function slotPos(i) {
   const n = baseSlots() + 1;
@@ -471,6 +475,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ---------- update ----------
 function update(dt) {
+  introT += dt;
   if (gate) return;
   const gdt = dt * curSpeed();
   for (const f of fx) f.t += dt;
@@ -715,7 +720,7 @@ function drawBoard() {
   // frame
   ctx.fillStyle = UI.soilDeep;
   rrect(bx - 6, by - 4, fw + 12, fh + 14, 22); ctx.fill();
-  ctx.fillStyle = UI.loamHi;
+  ctx.fillStyle = lv.tier ? shade(TIER_COLOR[lv.tier], -0.45) : UI.loamHi;
   rrect(bx - 6, by - 6, fw + 12, fh + 12, 22); ctx.fill();
   ctx.fillStyle = UI.nook;
   rrect(bx + cs * 0.5, by + cs * 0.5, fw - cs, fh - cs, 10); ctx.fill();
@@ -908,9 +913,18 @@ function drawHeader() {
   ctx.font = `24px ${DISPLAY}`;
   ctx.fillStyle = UI.bone;
   ctx.fillText(`Level ${level % total + 1}`, VW / 2, 24);
-  ctx.font = `600 12px ${TEXT}`;
-  ctx.fillStyle = UI.boneDim;
-  ctx.fillText(lv.title, VW / 2, 46, 150);
+  if (lv.tier > 0) {
+    ctx.font = `13px ${DISPLAY}`;
+    const label = lv.tierName, pw = ctx.measureText(label).width + 18;
+    ctx.fillStyle = TIER_COLOR[lv.tier];
+    rrect(VW / 2 - pw / 2, 38, pw, 18, 9); ctx.fill();
+    ctx.fillStyle = lv.tier === 1 ? UI.ink : '#fff';
+    ctx.fillText(label, VW / 2, 47.5);
+  } else {
+    ctx.font = `600 12px ${TEXT}`;
+    ctx.fillStyle = UI.boneDim;
+    ctx.fillText(lv.title, VW / 2, 46, 150);
+  }
 
   const top = 8, h = 44;
   // restart
@@ -978,6 +992,25 @@ function drawUpdateButton() {
   ctx.restore();
   numText('Update ready', VW / 2 + 12, y + h / 2, 15);
   button(x, y, w, h, applyUpdate);
+}
+
+function drawIntro() {
+  if (!lv.tier || introT > 1.8 || state !== 'play') return;
+  const t = introT;
+  const a = reduceMotion ? (t < 1.5 ? 1 : 0) : t < 0.25 ? t / 0.25 : t > 1.4 ? Math.max(0, 1 - (t - 1.4) / 0.4) : 1;
+  const sc = reduceMotion ? 1 : 0.85 + 0.15 * ease(Math.min(1, t / 0.3));
+  const col = TIER_COLOR[lv.tier];
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.translate(VW / 2, 230); ctx.scale(sc, sc);
+  ctx.font = `40px ${DISPLAY}`;
+  const label = lv.tierName + ' level', w = ctx.measureText(label).width + 48;
+  ctx.fillStyle = 'rgba(15,9,6,.8)';
+  rrect(-w / 2, -40, w, 80, 24); ctx.fill();
+  ctx.strokeStyle = col; ctx.lineWidth = 3;
+  rrect(-w / 2, -40, w, 80, 24); ctx.stroke();
+  numText(label, 0, 2, 40, col);
+  ctx.restore();
 }
 
 function drawFx() {
@@ -1128,6 +1161,7 @@ function render() {
   drawTray();
   for (const a of ants) drawAnt(a);
   drawFx();
+  drawIntro();
   drawOverlay();
   drawUpdateButton();
   drawGate();

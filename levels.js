@@ -1069,6 +1069,26 @@
   }
   const SETS = { adult: assemble(D, 200), kid: assemble(K, 60) };
 
+  // ---------- difficulty ----------
+  // Levels cycle Normal, Normal, Hard, Normal, Super hard; every tier also ramps up over the 200 levels.
+  const TIERS = ['Normal', 'Hard', 'Super hard'];
+  function tierOf(L) {
+    if (window.__tier != null) return window.__tier;
+    if (L < 3) return 0;
+    const t = [0, 0, 1, 0, 2][L % 5];
+    return L < 10 ? Math.min(t, 1) : t; // no Super hard until level 11
+  }
+  function difficulty(L) {
+    const tier = tierOf(L), p = Math.min(1, L / 120);
+    const D = [
+      { slots: L < 3 ? 5 : 4, disorder: 9 + 8 * p, linkP: 0.22 + 0.12 * p, locks: L < 3 ? 0 : 1 + (p > 0.35 ? 1 : 0), minC: 9 + 5 * p, maxC: 24 + 18 * p, bgTones: L < 6 ? 1 : 2, shade: L >= 10 },
+      { slots: 4, disorder: 13 + 8 * p, linkP: 0.32 + 0.12 * p, locks: 2 + (p > 0.3 ? 1 : 0), minC: 12 + 5 * p, maxC: 30 + 15 * p, bgTones: 3, shade: true },
+      { slots: 3, disorder: 14 + 8 * p, linkP: 0.34 + 0.14 * p, locks: 3 + (p > 0.3 ? 1 : 0), minC: 12 + 6 * p, maxC: 32 + 13 * p, bgTones: 3, shade: true },
+    ][tier];
+    D.disorder = Math.round(D.disorder); D.minC = Math.round(D.minC); D.maxC = Math.min(45, Math.round(D.maxC));
+    return Object.assign({ tier, name: TIERS[tier] }, D);
+  }
+
   function mixHex(hex, amt) {
     const n = parseInt(hex.slice(1), 16), t = amt < 0 ? 0 : 255, p = Math.abs(amt);
     const f = v => Math.round(v + (t - v) * p);
@@ -1077,8 +1097,9 @@
   // Harder adult levels split colors into tones: more colors means more of them start buried.
   const TONE_BGS = new Set(['sky', 'red', 'teal', 'mint', 'lavender', 'night', 'range']);
   function toneSplit(g, W, H, rows, L, rnd, bgKey) {
-    const bgTones = !TONE_BGS.has(bgKey) || L < 15 ? 1 : L < 60 ? 2 : 3;
-    const subjectShade = L >= 40;
+    const df = difficulty(L);
+    const bgTones = !TONE_BGS.has(bgKey) ? 1 : df.bgTones;
+    const subjectShade = df.shade;
     const ph = rnd() * 6.28, pv = rnd() * 6.28, cut = (W + H) / 2 + (rnd() - 0.5) * 6;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const i = y * W + x, c = g[i];
@@ -1114,5 +1135,5 @@
     return { name: spec.label, title: spec.design.name, W, H, g };
   }
 
-  window.CC_LEVELS = { count: set => SETS[set || 'adult'].length, makeLevel, list: SETS.adult, kidList: SETS.kid };
+  window.CC_LEVELS = { count: set => SETS[set || 'adult'].length, makeLevel, difficulty, list: SETS.adult, kidList: SETS.kid };
 })();
