@@ -4,7 +4,7 @@ A little ant-hauling puzzle. Tap a numbered tile to send a crew of that color ou
 
 - Linked tiles go together and need that many free slots.
 - Padlocked tiles open when an ant carries off the block with the matching key.
-- The dashed slot is a one-time extra slot per level.
+- You always get 5 slots. The 6th is a power-up that costs 30 coins per level; win levels to earn coins (10 Normal, 20 Hard, 35 Super hard).
 - Once every tile has left the tray, the game switches to 2x speed for the rest of the level.
 - **Owen** button: kid mode with its own 60 holiday, space, pup, snow and garden pictures, smaller tiles, no locks, and no lose screen (stuck crews walk back to the tray). Turning it off takes a two-digit addition problem.
 

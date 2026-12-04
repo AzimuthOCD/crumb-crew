@@ -253,6 +253,21 @@ function buildLevel(L) {
 
 // ---------- game state ----------
 let introT = 9;
+// Coins: earned by winning, spent on the extra-slot power-up.
+const EXTRA_PRICE = 30, WIN_COINS = [10, 20, 35];
+let coins = 60, earned = 0, toast = null;
+try { const c = localStorage.getItem('crumbcrew.coins'); if (c !== null) coins = parseInt(c, 10) || 0; } catch (e) { }
+function saveCoins() { try { localStorage.setItem('crumbcrew.coins', String(coins)); } catch (e) { } }
+function showToast(text) { toast = { text, t: 0 }; }
+function buyExtra() {
+  if (extraOpen) return true;
+  if (coins < EXTRA_PRICE) { showToast(`The extra slot costs ${EXTRA_PRICE} coins. You have ${coins}.`); return false; }
+  coins -= EXTRA_PRICE; saveCoins(); extraOpen = true;
+  const p = slotPos(baseSlots());
+  fx.push({ kind: 'pop', x: p.x + SLOT.s / 2, y: p.y + SLOT.s / 2, color: UI.amber, t: 0, life: 0.45 });
+  showToast(`Extra slot open. ${coins} coins left.`);
+  return true;
+}
 let lv, slots, ants, claimed, state, extraOpen, stuckT, winT, fx, speed = 1, flyKeys, confetti, autoFast = false;
 let level = 0, kid = false, gate = null;
 // Kid mode ("Owen") has its own picture set and its own saved level.
@@ -476,6 +491,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // ---------- update ----------
 function update(dt) {
   introT += dt;
+  if (toast && (toast.t += dt) > 2.6) toast = null;
   if (gate) return;
   const gdt = dt * curSpeed();
   for (const f of fx) f.t += dt;
@@ -562,6 +578,8 @@ function update(dt) {
     winT += dt;
     if (winT > 0.5) {
       state = 'win';
+      earned = kid ? 0 : WIN_COINS[lv.tier || 0];
+      if (earned) { coins += earned; saveCoins(); }
       for (let i = 0; i < 120; i++) confetti.push({
         x: VW / 2 + (Math.random() - 0.5) * 120, y: 300, vx: (Math.random() - 0.5) * 520, vy: -250 - Math.random() * 450,
         r: Math.random() * 6, vr: (Math.random() - 0.5) * 12, c: Object.values(PAL)[i % 17]
@@ -804,8 +822,15 @@ function drawSlots() {
       ctx.lineWidth = 2;
       rrect(p.x + 1, p.y + 1, SLOT.s - 2, SLOT.s - 2, 13); ctx.stroke();
       ctx.restore();
-      numText('+', p.x + SLOT.s / 2, p.y + SLOT.s / 2 - 1, 28, UI.amber);
-      if (state === 'play') button(p.x, p.y, SLOT.s, SLOT.s, () => { extraOpen = true; fx.push({ kind: 'pop', x: p.x + SLOT.s / 2, y: p.y + SLOT.s / 2, color: '#ffe1be', t: 0, life: 0.45 }); });
+      const afford = coins >= EXTRA_PRICE;
+      ctx.globalAlpha = afford ? 1 : 0.5;
+      numText('+', p.x + SLOT.s / 2, p.y + 19, 24, UI.amber);
+      drawCoin(p.x + 17, p.y + 40, 6);
+      ctx.font = `14px ${DISPLAY}`; ctx.textAlign = 'left'; ctx.fillStyle = UI.amber;
+      ctx.fillText(String(EXTRA_PRICE), p.x + 26, p.y + 41);
+      ctx.textAlign = 'center';
+      ctx.globalAlpha = 1;
+      if (state === 'play') button(p.x, p.y, SLOT.s, SLOT.s, buyExtra);
       continue;
     }
     // an empty nook: darker recess with a lit lower lip
@@ -994,6 +1019,26 @@ function drawUpdateButton() {
   button(x, y, w, h, applyUpdate);
 }
 
+function drawCoin(x, y, r) {
+  ctx.fillStyle = '#b8741a'; ctx.beginPath(); ctx.arc(x, y + 1, r, 0, 7); ctx.fill();
+  ctx.fillStyle = UI.amber; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffe3a8'; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.3, 0, 7); ctx.fill();
+}
+
+function drawToast() {
+  if (!toast) return;
+  const a = Math.min(1, toast.t / 0.15, (2.6 - toast.t) / 0.3);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, a);
+  ctx.font = `600 13px ${TEXT}`;
+  const w = Math.min(VW - 24, ctx.measureText(toast.text).width + 28);
+  ctx.fillStyle = 'rgba(15,9,6,.9)';
+  rrect((VW - w) / 2, 438, w, 30, 15); ctx.fill();
+  ctx.fillStyle = UI.bone; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(toast.text, VW / 2, 453.5, w - 20);
+  ctx.restore();
+}
+
 function drawIntro() {
   if (!lv.tier || introT > 1.8 || state !== 'play') return;
   const t = introT;
@@ -1061,8 +1106,8 @@ function drawOverlay() {
   ctx.fillRect(-ox / scale, -oy / scale, cv.width / dpr / scale, cv.height / dpr / scale);
   const win = state === 'win';
   const title = win ? (kid ? 'Great job, Owen!' : 'Picture hauled') : (kid ? 'Oops, stuck!' : 'Colony jammed');
-  const body = win ? `${lv.title} is all hauled away.` : (kid ? 'Let\'s try that one again.' : 'Every slot is waiting on a color no crew can reach yet.');
-  const nBtn = win ? 1 : (extraOpen ? 1 : 2);
+  const body = win ? (earned ? `${lv.title} is all hauled away. You earned ${earned} coins and have ${coins}.` : `${lv.title} is all hauled away.`) : (kid ? 'Let\'s try that one again.' : 'Every slot is waiting on a color no crew can reach yet.' + (!extraOpen && coins < EXTRA_PRICE ? ` The extra slot costs ${EXTRA_PRICE} coins and you have ${coins}.` : ''));
+  const nBtn = win ? 1 : (!extraOpen && coins >= EXTRA_PRICE ? 2 : 1);
   const w = 312, x = (VW - w) / 2;
   ctx.font = `500 15px ${TEXT}`;
   const lines = wrapText(body, w - 56);
@@ -1089,7 +1134,7 @@ function drawOverlay() {
   };
   if (win) big('Next level', '#5dbb4c', () => startLevel(level + 1));
   else {
-    if (!extraOpen) big('Open extra slot', UI.amber, () => { extraOpen = true; state = 'play'; stuckT = 0; }, true);
+    if (!extraOpen && coins >= EXTRA_PRICE) big(`Buy extra slot for ${EXTRA_PRICE}`, UI.amber, () => { if (buyExtra()) { state = 'play'; stuckT = 0; } }, true);
     big('Try again', '#2f6fd0', () => startLevel(level));
   }
 }
@@ -1162,6 +1207,7 @@ function render() {
   for (const a of ants) drawAnt(a);
   drawFx();
   drawIntro();
+  drawToast();
   drawOverlay();
   drawUpdateButton();
   drawGate();

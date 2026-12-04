@@ -1081,9 +1081,9 @@
   function difficulty(L) {
     const tier = tierOf(L), p = Math.min(1, L / 120);
     const D = [
-      { slots: L < 3 ? 5 : 4, disorder: 9 + 8 * p, linkP: 0.22 + 0.12 * p, locks: L < 3 ? 0 : 1 + (p > 0.35 ? 1 : 0), minC: 9 + 5 * p, maxC: 24 + 18 * p, bgTones: L < 6 ? 1 : 2, shade: L >= 10 },
-      { slots: 4, disorder: 13 + 8 * p, linkP: 0.32 + 0.12 * p, locks: 2 + (p > 0.3 ? 1 : 0), minC: 12 + 5 * p, maxC: 30 + 15 * p, bgTones: 3, shade: true },
-      { slots: 3, disorder: 14 + 8 * p, linkP: 0.34 + 0.14 * p, locks: 3 + (p > 0.3 ? 1 : 0), minC: 12 + 6 * p, maxC: 32 + 13 * p, bgTones: 3, shade: true },
+      { slots: 5, disorder: 12 + 8 * p, linkP: 0.26 + 0.1 * p, locks: L < 3 ? 0 : 1 + (p > 0.35 ? 1 : 0), minC: 9 + 5 * p, maxC: 26 + 16 * p, bgTones: L < 6 ? 1 : 2, shade: L >= 10 },
+      { slots: 5, disorder: 22 + 8 * p, linkP: 0.44 + 0.1 * p, locks: 2 + (p > 0.3 ? 1 : 0), minC: 14 + 5 * p, maxC: 36 + 9 * p, bgTones: 3, shade: true },
+      { slots: 5, disorder: 30 + 8 * p, linkP: 0.56 + 0.1 * p, locks: 3 + (p > 0.3 ? 1 : 0), minC: 18 + 6 * p, maxC: 45, bgTones: 3, shade: 2 },
     ][tier];
     D.disorder = Math.round(D.disorder); D.minC = Math.round(D.minC); D.maxC = Math.min(45, Math.round(D.maxC));
     return Object.assign({ tier, name: TIERS[tier] }, D);
@@ -1096,7 +1096,7 @@
   }
   // Harder adult levels split colors into tones: more colors means more of them start buried.
   const TONE_BGS = new Set(['sky', 'red', 'teal', 'mint', 'lavender', 'night', 'range']);
-  function toneSplit(g, W, H, rows, L, rnd, bgKey) {
+  function toneSplit(g, W, H, rows, L, rnd, bgKey, k) {
     const df = difficulty(L);
     const bgTones = !TONE_BGS.has(bgKey) ? 1 : df.bgTones;
     const subjectShade = df.shade;
@@ -1106,19 +1106,39 @@
       if (c === null) continue;
       if (rows[y][x] === '.') {
         if (bgTones < 2) continue;
-        const v = Math.sin(x * 0.55 + ph) * Math.cos(y * 0.5 + pv) + Math.sin((x + y) * 0.21 + pv) * 0.5;
+        const v = Math.sin(x / k * 0.55 + ph) * Math.cos(y / k * 0.5 + pv) + Math.sin((x + y) / k * 0.21 + pv) * 0.5;
         if (v > 0.45) g[i] = mixHex(c, 0.28);
         else if (bgTones > 2 && v < -0.6) g[i] = mixHex(c, -0.22);
-      } else if (subjectShade && x + y + Math.sin(x * 0.9 + ph) * 1.5 > cut) {
-        g[i] = mixHex(c, -0.2);
+      } else if (subjectShade) {
+        const d = x + y + Math.sin(x / k * 0.9 + ph) * 1.5 * k;
+        if (d > cut) g[i] = mixHex(c, -0.2);
+        else if (subjectShade === 2 && d < cut - (W + H) * 0.28) g[i] = mixHex(c, 0.2); // Super hard: a third, lighter shade
       }
     }
+  }
+
+  // Adult pictures are scaled up to about 30 blocks on their long side (nearest neighbor,
+  // so the pixel art keeps its hard edges). Kid pictures stay small and chunky.
+  const BIG = 30;
+  function upscale(rows) {
+    const H0 = rows.length, W0 = rows[0].length, k = BIG / Math.max(W0, H0);
+    if (k <= 1) return { rows, k: 1 };
+    const W = Math.round(W0 * k), H = Math.round(H0 * k), out = [];
+    for (let y = 0; y < H; y++) {
+      const src = rows[Math.min(H0 - 1, Math.floor(y * H0 / H))];
+      let r = '';
+      for (let x = 0; x < W; x++) r += src[Math.min(W0 - 1, Math.floor(x * W0 / W))];
+      out.push(r);
+    }
+    return { rows: out, k };
   }
 
   function makeLevel(L, rnd, set) {
     const list = SETS[set || 'adult'];
     const spec = list[L % list.length];
-    const rows = spec.design.rows;
+    const adult = (set || 'adult') === 'adult';
+    const up = adult ? upscale(spec.design.rows) : { rows: spec.design.rows, k: 1 };
+    const rows = up.rows;
     const H = rows.length, W = rows[0].length;
     const bgf = spec.bgKey === 'camo' ? camo(W, H, rnd) : BG[spec.bgKey].fn;
     const g = new Array(W * H);
@@ -1131,7 +1151,7 @@
         g[y * W + x] = hex;
       }
     }
-    if ((set || 'adult') === 'adult') toneSplit(g, W, H, rows, L, rnd, spec.bgKey);
+    if (adult) toneSplit(g, W, H, rows, L, rnd, spec.bgKey, up.k);
     return { name: spec.label, title: spec.design.name, W, H, g };
   }
 
