@@ -149,6 +149,97 @@ function exposedColors(lv) {
   return counts;
 }
 
+// ---------- puzzle features ----------
+function hexMix(hex, amt) {
+  const n = parseInt(hex.slice(1), 16), t = amt < 0 ? 0 : 255, p = Math.abs(amt);
+  const f = v => Math.round(v + (t - v) * p);
+  return '#' + [f((n >> 16) & 255), f((n >> 8) & 255), f(n & 255)].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+// How many blocks deep each picture cell is, counting from open air.
+function blockDepth(lv) {
+  const { W, H, EW, EH } = lv, N = EW * EH, dist = new Int32Array(N).fill(-1), q = [];
+  const isBlock = e => { const x = e % EW - 1, y = ((e / EW) | 0) - 1; return x >= 0 && y >= 0 && x < W && y < H && lv.cells[y * W + x] !== null; };
+  // open air: the frame ring plus any hollow cells joined to it
+  for (let e = 0; e < N; e++) { const x = e % EW, y = (e / EW) | 0; if (x === 0 || y === 0 || x === EW - 1 || y === EH - 1) { dist[e] = 0; q.push(e); } }
+  for (let h = 0; h < q.length; h++) {
+    const e = q[h], x = e % EW, y = (e / EW) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= EW || ny >= EH) continue;
+      const ne = ny * EW + nx; if (dist[ne] !== -1) continue;
+      if (dist[e] === 0 && !isBlock(ne)) { dist[ne] = 0; q.push(ne); continue; }
+      if (!isBlock(ne)) continue;
+      dist[ne] = dist[e] + 1; q.push(ne);
+    }
+  }
+  // BFS order above is not strictly by distance once air and blocks mix, so relax until stable
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let e = 0; e < N; e++) {
+      if (!isBlock(e) || dist[e] < 0) continue;
+      const x = e % EW, y = (e / EW) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const ne = (y + dy) * EW + x + dx;
+        if (dist[ne] >= 0 && dist[ne] + 1 < dist[e]) { dist[e] = dist[ne] + 1; changed = true; }
+      }
+    }
+  }
+  const out = new Int32Array(W * H).fill(-1);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) out[y * W + x] = dist[(y + 1) * EW + x + 1];
+  return out;
+}
+function addPuzzles(lv, df, rnd) {
+  const { W, H } = lv;
+  const nb = i => { const x = i % W, y = (i / W) | 0, o = []; if (x > 0) o.push(i - 1); if (x < W - 1) o.push(i + 1); if (y > 0) o.push(i - W); if (y < H - 1) o.push(i + W); return o; };
+  const depth = blockDepth(lv);
+  // Tunnel colors: pick the two that stand out most from this picture's own colors.
+  const rgb = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  const used = [...new Set(lv.cells.filter(c => c !== null))].map(rgb);
+  const far = h => { const a = rgb(h); return Math.min(...used.map(b => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]))); };
+  const TUN = ['#7a5a3c', '#55697d', '#b0613a', '#6d7f3a', '#7d4f6e', '#c9a35a', '#3f6f6a', '#9c3d54']
+    .sort((a, b) => far(b) - far(a)).slice(0, 2);
+  const taken = new Set(), tunnels = [];
+  const nT = df.tier === 2 ? 2 : 1;
+  for (let t = 0; t < nT; t++) {
+    const maxD = Math.max(...depth);
+    const lo = Math.min(maxD, df.tier === 2 ? 8 : 6), hi = lo + 6;
+    const cand = [];
+    for (let i = 0; i < W * H; i++) if (depth[i] >= lo && depth[i] <= hi && !taken.has(i) && !nb(i).some(n => taken.has(n))) cand.push(i);
+    if (!cand.length) break;
+    const target = cand[Math.floor(rnd() * cand.length)];
+    const path = [target];
+    let cur = target;
+    while (depth[cur] > 1) {
+      const next = nb(cur).filter(n => depth[n] === depth[cur] - 1 && !taken.has(n));
+      if (!next.length) break;
+      cur = next[Math.floor(rnd() * next.length)];
+      path.push(cur);
+    }
+    if (depth[cur] !== 1) continue;
+    for (const c of path) { lv.cells[c] = TUN[t]; taken.add(c); }
+    tunnels.push({ color: TUN[t], target, len: path.length });
+  }
+  // Trick blocks: lone off-shade blocks sprinkled through the biggest color area.
+  const counts = new Map();
+  for (const c of lv.cells) if (c !== null && !TUN.includes(c)) counts.set(c, (counts.get(c) || 0) + 1);
+  let base = null, bn = 0;
+  for (const [c, n] of counts) if (n > bn) { base = c; bn = n; }
+  if (base) {
+    const n0 = parseInt(base.slice(1), 16), lum = ((n0 >> 16) & 255) * 0.3 + ((n0 >> 8) & 255) * 0.59 + (n0 & 255) * 0.11;
+    let trick = hexMix(base, lum > 150 ? -0.3 : 0.34);
+    while (counts.has(trick)) trick = hexMix(trick, 0.05);
+    const want = Math.round(W * H * (df.tier === 2 ? 0.032 : 0.015));
+    const spots = [];
+    for (let i = 0; i < W * H; i++) if (lv.cells[i] === base && depth[i] >= 2 && !taken.has(i)) spots.push(i);
+    for (let k = 0; k < want && spots.length; k++) {
+      const i = spots.splice(Math.floor(rnd() * spots.length), 1)[0];
+      if (nb(i).some(n => lv.cells[n] === trick)) continue;
+      lv.cells[i] = trick;
+    }
+  }
+  return tunnels;
+}
+
 // ---------- level generation ----------
 let tileId = 1;
 function buildLevel(L) {
@@ -162,14 +253,30 @@ function buildLevel(L) {
     start: (EH - 1) * EW + (EW >> 1),
     cells: a.g.slice(), keys: new Map(), total: a.g.filter(c => c !== null).length
   };
+  const df = kid ? null : window.CC_LEVELS.difficulty(L);
+
+  // Hard and Super hard puzzles: tunnels to buried keys, and trick blocks.
+  const tunnels = df && df.tier >= 1 ? addPuzzles(lv, df, rnd) : [];
+  lv.total = lv.cells.filter(c => c !== null).length;
   lv.remaining = lv.total;
 
   // Peel the picture in a playable order to decide the tile sequence.
-  const sim = { W, H, EW, EH, start: lv.start, cells: a.g.slice() };
-  const df = kid ? null : window.CC_LEVELS.difficulty(L);
+  const sim = { W, H, EW, EH, start: lv.start, cells: lv.cells.slice() };
   const minC = kid ? 4 : df.minC, maxC = kid ? Math.min(16, 8 + Math.floor(L / 8)) : df.maxC;
   const chunks = [];
   let left = lv.total;
+  // Tunnels are dug first, in order from the edge in, so each one is a single front-row tile.
+  for (const t of tunnels) {
+    const removed = [];
+    for (let k = 0; k < t.len; k++) {
+      const f = findTarget(sim, t.color, null);
+      if (!f) break;
+      sim.cells[f.target] = null; removed.push(f.target);
+    }
+    left -= removed.length;
+    chunks.push({ color: t.color, total: removed.length, cells: removed, tunnel: t });
+  }
+  const forced = chunks.length;
   while (left > 0) {
     const exp = exposedColors(sim);
     let sum = 0; for (const v of exp.values()) sum += v;
@@ -194,11 +301,14 @@ function buildLevel(L) {
   // The scramble window grows with the level, which is what makes later levels losable.
   if (!kid) {
     const d = window.__disorder != null ? window.__disorder : df.disorder;
-    for (let i = 0; i < chunks.length; i++) {
+    for (let i = forced; i < chunks.length; i++) {
       const j = i + Math.floor(rnd() * (d + 1));
       if (j < chunks.length) { const t = chunks[i]; chunks[i] = chunks[j]; chunks[j] = t; }
     }
   }
+
+  // Super hard: tunnel tiles sit one row back, so you have to clear the way to them first.
+  if (forced && df && df.tier === 2 && chunks.length > forced + 4) chunks.splice(4, 0, ...chunks.splice(0, forced));
 
   // Deal into columns, row by row, shuffling within each row.
   const cols = [[], [], [], []];
@@ -213,9 +323,20 @@ function buildLevel(L) {
   }
 
   // Locks and keys.
-  const nLocks = kid ? 0 : Math.min(KEY_ORDER.length, df.locks);
+  const nLocks = kid ? 0 : Math.min(KEY_ORDER.length, Math.max(df.locks, tunnels.length));
   const used = new Set();
-  for (let j = 0; j < nLocks; j++) {
+  // Tunnel keys: the lock sits one tile deep in another column, so ignoring the tunnel blocks that column early.
+  tunnels.forEach((t, j) => {
+    used.add(j);
+    const key = KEY_ORDER[j];
+    lv.keys.set(t.target, key);
+    const tCol = cols.findIndex(c => c.some(x => x.color === t.color));
+    let col = Math.floor(rnd() * 4);
+    if (col === tCol) col = (col + 1 + Math.floor(rnd() * 3)) % 4;
+    const at = Math.min(df.tier === 2 ? 2 : 1, cols[col].length);
+    cols[col].splice(at, 0, { id: tileId++, color: null, total: 0, gid: 0, lock: key, col, ry: at + 2 });
+  });
+  for (let j = tunnels.length; j < nLocks; j++) {
     let i = Math.floor(chunks.length * (0.08 + 0.3 * rnd()));
     while (used.has(i) && i < chunks.length - 1) i++;
     if (used.has(i)) break;
@@ -225,7 +346,7 @@ function buildLevel(L) {
     const key = KEY_ORDER[j];
     lv.keys.set(cell, key);
     const col = Math.floor(rnd() * 4);
-    const at = Math.min(chunkRow[i] + 3 + Math.floor(rnd() * 2), cols[col].length);
+    const at = Math.min(chunkRow[i] + (df.tier === 2 ? 1 : 3) + Math.floor(rnd() * 2), cols[col].length);
     cols[col].splice(at, 0, { id: tileId++, color: null, total: 0, gid: 0, lock: key, col, ry: at + 2 });
   }
 
