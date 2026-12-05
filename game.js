@@ -374,11 +374,48 @@ function buildLevel(L) {
   lv.cols = cols;
   lv.tier = df ? df.tier : 0; lv.tierName = df ? df.name : '';
   lv.tunnelCount = tunnels.length;
+  const freq = new Map(); for (const c of lv.cells) if (c !== null) freq.set(c, (freq.get(c) || 0) + 1);
+  lv.palette = [...freq.keys()].sort((a, b) => freq.get(b) - freq.get(a));
   return lv;
 }
 
 // ---------- game state ----------
-let introT = 9, keyHint = null;
+let introT = 9, keyHint = null, panelActions = [], kbUsed = false;
+// ---------- color assist ----------
+let colorAssist = false, holdColor = null;
+try { colorAssist = localStorage.getItem('crumbcrew.assist') === '1'; } catch (e) { }
+function setAssist(on) { colorAssist = on; try { localStorage.setItem('crumbcrew.assist', on ? '1' : '0'); } catch (e) { } }
+function symbolIndex(color) { const i = lv.palette.indexOf(color); return i < 0 ? 0 : i; }
+// Twelve shapes that stay tellable apart at 12px.
+function drawSymbol(i, cx, cy, r, fill) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = fill; ctx.strokeStyle = fill; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (i >= 12) { ctx.lineWidth = r * 0.3; ctx.beginPath(); ctx.arc(0, 0, r * 1.75, 0, 7); ctx.stroke(); r *= 0.72; } // second set: ringed
+  ctx.lineWidth = r * 0.45;
+  const poly = (n, rot, rr) => { ctx.beginPath(); for (let k = 0; k < n; k++) { const a = rot + k * Math.PI * 2 / n; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } ctx.closePath(); };
+  switch (i % 12) {
+    case 0: ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill(); break;                       // dot
+    case 1: poly(3, -Math.PI / 2, r * 1.15); ctx.fill(); break;                               // triangle
+    case 2: ctx.fillRect(-r * 0.85, -r * 0.85, r * 1.7, r * 1.7); break;                       // square
+    case 3: poly(4, 0, r * 1.15); ctx.fill(); break;                                           // diamond
+    case 4: ctx.beginPath(); for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.5 : r * 1.2; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } ctx.closePath(); ctx.fill(); break; // star
+    case 5: ctx.beginPath(); ctx.moveTo(-r, 0); ctx.lineTo(r, 0); ctx.moveTo(0, -r); ctx.lineTo(0, r); ctx.stroke(); break; // plus
+    case 6: ctx.beginPath(); ctx.moveTo(-r * 0.8, -r * 0.8); ctx.lineTo(r * 0.8, r * 0.8); ctx.moveTo(r * 0.8, -r * 0.8); ctx.lineTo(-r * 0.8, r * 0.8); ctx.stroke(); break; // x
+    case 7: poly(6, 0, r * 1.05); ctx.fill(); break;                                           // hexagon
+    case 8: ctx.beginPath(); ctx.arc(0, 0, r * 0.8, 0, 7); ctx.stroke(); break;               // ring
+    case 9: poly(3, Math.PI / 2, r * 1.15); ctx.fill(); break;                                // down triangle
+    case 10: ctx.fillRect(-r * 1.1, -r * 0.4, r * 2.2, r * 0.8); break;                        // bar
+    case 11: ctx.beginPath(); ctx.arc(-r * 0.55, 0, r * 0.45, 0, 7); ctx.arc(r * 0.55, 0, r * 0.45, 0, 7); ctx.fill(); break; // two dots
+  }
+  ctx.restore();
+}
+function tileSymbol(color, x, y, sz) {
+  if (!colorAssist || !color) return;
+  const r = sz * 0.085, cx = x + sz * 0.17, cy = y + sz * 0.2;
+  ctx.fillStyle = 'rgba(23,14,9,.78)'; ctx.beginPath(); ctx.arc(cx, cy, r * 2.2, 0, 7); ctx.fill();
+  drawSymbol(symbolIndex(color), cx, cy, r, '#f2dcc2');
+}
 // ---------- teaching: level 1 tutorial and one-time cards for each new mechanic ----------
 let seen = new Set();
 try { seen = new Set(JSON.parse(localStorage.getItem('crumbcrew.seen') || '[]')); } catch (e) { }
@@ -458,7 +495,16 @@ function doMasterKey(t) {
 let coins = 60, earned = 0, toast = null;
 try { const c = localStorage.getItem('crumbcrew.coins'); if (c !== null) coins = parseInt(c, 10) || 0; } catch (e) { }
 function saveCoins() { try { localStorage.setItem('crumbcrew.coins', String(coins)); } catch (e) { } }
-function showToast(text) { toast = { text, t: 0 }; }
+function showToast(text) { toast = { text, t: 0 }; announce(text); }
+const liveEl = document.getElementById('live');
+function announce(text) { if (!liveEl) return; liveEl.textContent = ''; setTimeout(() => { liveEl.textContent = text; }, 60); }
+function describe() {
+  const total = window.CC_LEVELS.count(kid ? 'kid' : 'adult');
+  const tier = lv.tier ? `, ${lv.tierName}` : '';
+  return `${replaying ? 'Replay of level' : 'Level'} ${level % total + 1}: ${lv.title}${tier}${kid ? ', kid mode' : ''}. ` +
+    `Keys: 1 to 4 send a column's front tile, hold to see its blocks; 5 to 8 power-ups; R restart; L library; S sound; F speed.`;
+}
+function setLabel() { cv.setAttribute('aria-label', 'PLAY ANTS! ' + describe()); }
 function buyExtra() {
   if (extraOpen) return true;
   if (coins < EXTRA_PRICE) { showToast(`The extra slot costs ${EXTRA_PRICE} coins. You have ${coins}.`); return false; }
@@ -495,9 +541,11 @@ function startLevel(L, replay) {
   if (!replaying) { try { localStorage.setItem(levelKey(), String(L)); } catch (e) { } }
   lv = buildLevel(L);
   slots = new Array(SLOT.n).fill(null);
-  ants = []; claimed = new Set(); state = 'play'; extraOpen = kid; armed = null; usedPU = {};
+  ants = []; claimed = new Set(); state = 'play'; extraOpen = kid; armed = null; usedPU = {}; holdColor = null;
   stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = []; autoFast = false; introT = 0;
   planTeaching();
+  setLabel();
+  announce(describe().split('. Keys')[0]);
   const ct0 = colTargets(); for (let c = 0; c < 4; c++) colX[c] = ct0[c];
   galN = slotCount();
 }
@@ -589,6 +637,7 @@ function takeTile(t) {
 function shake(t) { t.shake = 0.35; }
 
 function unlock(key, fromCell) {
+  announce('A lock opened.');
   for (const c of lv.cols) for (const t of c) if (t.lock === key && !t.opening) {
     t.opening = 0.001;
     const px = fromCell % lv.W, py = (fromCell / lv.W) | 0;
@@ -811,7 +860,8 @@ function update(dt) {
       libHint = !replaying && !seen.has('library');
       if (libHint) markSeen('library');
       if (earned) { coins += earned; saveCoins(); }
-      for (let i = 0; i < 120; i++) confetti.push({
+      announce(kid ? 'Great job! Picture hauled.' : `Picture hauled.${earned ? ` You earned ${earned} coins and have ${coins}.` : ''} Press Enter for the next level.`);
+      if (!reduceMotion) for (let i = 0; i < 120; i++) confetti.push({
         x: VW / 2 + (Math.random() - 0.5) * 120, y: 300, vx: (Math.random() - 0.5) * 520, vy: -250 - Math.random() * 450,
         r: Math.random() * 6, vr: (Math.random() - 0.5) * 12, c: Object.values(PAL)[i % 17]
       });
@@ -829,13 +879,13 @@ function update(dt) {
   }
   stuckT = stuck && !armed ? stuckT + dt : 0;
   if (stuckT > 0.9) {
-    if (kid) { rescue(); stuckT = 0; } else state = 'lose';
+    if (kid) { rescue(); stuckT = 0; } else { state = 'lose'; announce('Colony jammed. Every slot is waiting on a color no crew can reach. Press Enter to try again.'); }
   }
 }
 
 // ---------- drawing ----------
 let buttons = [];
-function button(x, y, w, h, fn, hold) { buttons.push({ x, y, w, h, fn, hold }); }
+function button(x, y, w, h, fn, hold, opt) { buttons.push({ x, y, w, h, fn, hold, ms: opt && opt.ms, release: opt && opt.release }); }
 
 function drawBlock(x, y, s, hex) {
   ctx.fillStyle = shade(hex, -0.28);
@@ -988,6 +1038,17 @@ function drawBoard() {
     if (c === null) continue;
     drawBlock(bx + (x + 1) * cs, by + (y + 1) * cs, cs, c);
   }
+  if (holdColor) {
+    ctx.fillStyle = 'rgba(15,9,6,.68)';
+    ctx.fillRect(bx + cs, by + cs, W * cs, H * cs);
+    const pulse = reduceMotion ? 1 : 0.75 + 0.25 * Math.sin(performance.now() / 160);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (lv.cells[y * W + x] !== holdColor) continue;
+      drawBlock(bx + (x + 1) * cs, by + (y + 1) * cs, cs, holdColor);
+      ctx.strokeStyle = `rgba(242,220,194,${pulse})`; ctx.lineWidth = 1.5;
+      ctx.strokeRect(bx + (x + 1) * cs + 0.75, by + (y + 1) * cs + 0.75, cs - 1.5, cs - 1.5);
+    }
+  }
   for (const [cell, key] of lv.keys) {
     const x = cell % W, y = (cell / W) | 0;
     drawKey(bx + (x + 1.5) * cs, by + (y + 1.5) * cs, Math.max(20, cs * 1.5), key);
@@ -1067,6 +1128,8 @@ function drawSlots() {
     // an empty nook: darker recess with a lit lower lip
     ctx.fillStyle = UI.nook;
     rrect(p.x, p.y, SLOT.s, SLOT.s, 14); ctx.fill();
+    ctx.strokeStyle = '#7a5a45'; ctx.lineWidth = 2;
+    rrect(p.x + 1, p.y + 1, SLOT.s - 2, SLOT.s - 2, 13); ctx.stroke();
     ctx.fillStyle = 'rgba(0,0,0,.45)';
     rrect(p.x + 3, p.y + 3, SLOT.s - 6, SLOT.s - 12, 11); ctx.fill();
     if (!s) continue;
@@ -1091,6 +1154,7 @@ function drawSlots() {
       ctx.beginPath(); ctx.arc(bx, by, 4.5, 0, 7); ctx.moveTo(bx - 3.2, by + 3.2); ctx.lineTo(bx + 3.2, by - 3.2); ctx.stroke();
     }
     if (waiting) drawChain(0, -2, UI.ink);
+    tileSymbol(s.color, -SLOT.s / 2, -SLOT.s / 2, SLOT.s);
     ctx.restore();
     if (armed === 'home' && s.sent < s.total && !s.leave && s.anim >= 1) {
       targetRing(x, y, SLOT.s);
@@ -1168,12 +1232,14 @@ function drawTray() {
       }
       const bob = acc && state === 'play' && !reduceMotion ? Math.sin(now * 3 + t.col) * 1.2 : 0;
       drawTileFace(x, y + bob, TRAY.s, t.color, String(t.total), 1);
+      tileSymbol(t.color, x, y + bob, TRAY.s);
+      if (kbUsed && r === 0) { const n = liveCols().indexOf(t.col) + 1; ctx.fillStyle = UI.ink; ctx.beginPath(); ctx.arc(x + TRAY.s - 12, y + 12, 9, 0, 7); ctx.fill(); ctx.fillStyle = UI.bone; ctx.font = `12px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(n), x + TRAY.s - 12, y + 12.5); }
       // Front-row tiles stay bright even when tied to a buried partner; the tie shows why.
       if (!acc && r > 0) { ctx.fillStyle = 'rgba(31,20,13,.52)'; rrect(x, y, TRAY.s, TRAY.s, TRAY.s * 0.2); ctx.fill(); }
       if (armed === 'dig') { if (r > 0) { targetRing(x, y, TRAY.s); button(x, y, TRAY.s, TRAY.s, () => doDigUp(t)); } }
       else if (armed) { /* other power-ups target other things */ }
-      else if (acc && state === 'play') button(x, y, TRAY.s, TRAY.s, () => takeTile(t));
-      else if (state === 'play') button(x, y, TRAY.s, TRAY.s, () => groupOf(t).forEach(shake));
+      else if (acc && state === 'play') button(x, y, TRAY.s, TRAY.s, () => takeTile(t), () => { holdColor = t.color; }, { ms: 280, release: () => { holdColor = null; } });
+      else if (state === 'play') button(x, y, TRAY.s, TRAY.s, () => groupOf(t).forEach(shake), () => { holdColor = t.color; }, { ms: 280, release: () => { holdColor = null; } });
     }
   }
   ctx.restore();
@@ -1219,7 +1285,7 @@ function drawPowerBar() {
     const x = 12 + k * (w + gap);
     const used = powerUsed(p.id), afford = coins >= p.price, on = armed === p.id;
     ctx.save();
-    ctx.globalAlpha = used ? 0.45 : afford ? 1 : 0.55;
+    ctx.globalAlpha = used ? 0.45 : afford ? 1 : 0.72;
     ctx.fillStyle = UI.soilDeep; rrect(x, y + 4, w, h, 16); ctx.fill();
     ctx.fillStyle = on ? UI.loamHi : UI.loam; rrect(x, y, w, h, 16); ctx.fill();
     if (on) { ctx.strokeStyle = UI.amber; ctx.lineWidth = 3; rrect(x + 1.5, y + 1.5, w - 3, h - 3, 15); ctx.stroke(); }
@@ -1235,6 +1301,7 @@ function drawPowerBar() {
       ctx.fillStyle = UI.amber; ctx.fillText(String(p.price), x + w / 2 + 5, y + 51.5);
     }
     ctx.restore();
+    if (kbUsed) { ctx.fillStyle = UI.bone; ctx.font = `11px ${DISPLAY}`; ctx.textAlign = 'right'; ctx.fillText(String(k + 5), x + w - 7, y + 10); ctx.textAlign = 'center'; }
     if (state === 'play' && !used) button(x, y, w, h, () => armPower(p.id));
   });
 }
@@ -1525,6 +1592,7 @@ function panel(x, y, w, h) {
 }
 
 function drawOverlay() {
+  panelActions = [];
   if (state === 'play') return;
   ctx.fillStyle = 'rgba(15,9,6,.62)';
   ctx.fillRect(-ox / scale, -oy / scale, cv.width / dpr / scale, cv.height / dpr / scale);
@@ -1555,6 +1623,7 @@ function drawOverlay() {
     rrect(bx, by, bw, 52, 16); ctx.fill();
     numText(label, VW / 2, by + 26, 22, dark ? UI.ink : '#fff');
     button(bx, by, bw, 52, fn);
+    panelActions.push(fn);
     by += 64;
   };
   if (win && replaying) {
@@ -1583,6 +1652,8 @@ function drawGate() {
   ctx.font = `500 13px ${TEXT}`;
   ctx.fillStyle = gate.wrong ? '#ff8a8a' : UI.boneDim;
   ctx.fillText(gate.wrong ? 'Not quite. Here is a new one.' : 'Solve this to turn kid mode off.', VW / 2, y + 60);
+  ctx.font = `500 12px ${TEXT}`; ctx.fillStyle = UI.boneDim;
+  ctx.fillText('Or hold Kid mode with two fingers for 3 seconds.', VW / 2, y + 78);
   ctx.fillStyle = UI.bone;
   ctx.font = `38px ${DISPLAY}`;
   ctx.fillText(`${gate.a} × ${gate.b} = ?`, VW / 2, y + 104);
@@ -1663,7 +1734,8 @@ function openLibrary() {
     <div style="width:min(420px,100%);box-sizing:border-box;padding:14px 16px 8px;display:flex;align-items:center;gap:12px">
       <div style="flex:1">
         <div style="font:28px 'Lilita One',system-ui">${kid ? "Owen's library" : 'Library'}</div>
-        <div style="color:rgba(242,220,194,.6);font-size:13px;margin-top:2px">${cur === 0 ? 'Beat a level and it shows up here.' : `Tap a picture to replay it. You've beaten ${Math.min(cur, total)} of ${total}.`}</div>
+        <button id="libAssist" style="margin-top:8px;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;font:600 13px system-ui;padding:10px 12px;min-height:44px"></button>
+        <div style="color:rgba(242,220,194,.72);font-size:13px;margin-top:8px">${cur === 0 ? 'Beat a level and it shows up here.' : `Tap a picture to replay it. You've beaten ${Math.min(cur, total)} of ${total}.`}</div>
       </div>
       <button id="libClose" style="border:0;border-radius:13px;background:#4a3122;box-shadow:0 3px 0 #1f140d;color:#f2dcc2;font:600 15px system-ui;padding:12px 16px;min-height:44px">Close</button>
     </div>
@@ -1671,10 +1743,15 @@ function openLibrary() {
       <div id="libGrid" style="width:min(420px,100%);margin:0 auto;box-sizing:border-box;padding:6px 16px calc(24px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:max-content;gap:12px"></div>
     </div>`;
   document.body.appendChild(d);
-  const close = () => { d.remove(); libraryOpen = false; };
+  const close = () => { d.remove(); libraryOpen = false; cv.focus(); };
   d.querySelector('#libClose').onclick = close;
+  makeDialog(d, kid ? "Owen's library" : 'Library', close);
+  const sw = d.querySelector('#libAssist');
+  const paint = () => { sw.setAttribute('aria-pressed', String(colorAssist)); sw.textContent = `Color symbols: ${colorAssist ? 'on' : 'off'}`; sw.style.background = colorAssist ? '#f2dcc2' : '#4a3122'; sw.style.color = colorAssist ? '#22140c' : '#f2dcc2'; };
+  sw.onclick = () => { setAssist(!colorAssist); paint(); };
+  paint();
   const grid = d.querySelector('#libGrid');
-  const tierCol = ['#5f402d', '#ffb547', '#ff5a4e'];
+  const tierCol = ['#5f402d', '#ffb547', '#d33a2f'];
   // newest first: the level you're on, then everything you've beaten
   for (let L = Math.min(cur, total - 1); L >= 0; L--) {
     const isCur = L === cur;
@@ -1712,6 +1789,7 @@ function openDiag() {
     <button data-a="hB">3. Haptic (offscreen switch)</button>
     <label style="display:flex;align-items:center;gap:10px;margin:8px 0">4. Tap this switch yourself: <input type="checkbox" switch style="transform:scale(1.4)"></label>
     <button data-a="fx">Sound + haptics: <b id="dfx"></b></button>
+    <button data-a="assist">Color symbols: <b id="dassist"></b></button>
     <button data-a="close" style="background:#6b4a35">Close</button>
   </div>`;
   d.querySelectorAll('button').forEach(b => b.style.cssText = 'display:block;width:100%;margin:6px 0;padding:13px;border:0;border-radius:16px;min-height:44px;background:#2f6fd0;color:#fff;font:700 15px system-ui;' + (b.style.cssText || ''));
@@ -1726,11 +1804,13 @@ function openDiag() {
       `vibrate(): ${'vibrate' in navigator ? 'yes' : 'no'}\n` +
       `log: ${diagLog.slice(-3).join(' | ') || '-'}`;
     d.querySelector('#dfx').textContent = fxOn ? 'ON' : 'OFF';
+    d.querySelector('#dassist').textContent = colorAssist ? 'ON' : 'OFF';
   };
   d.addEventListener('click', e => {
     const a = e.target.closest('button') && e.target.closest('button').dataset.a;
     if (!a) return;
-    if (a === 'close') { d.remove(); return; }
+    if (a === 'close') { d.remove(); cv.focus(); return; }
+    if (a === 'assist') { setAssist(!colorAssist); }
     if (a === 'pop') { unlockAudio(); setTimeout(() => { pop(true); diagLog.push('pop:' + (actx ? actx.state : 'none')); info(); }, 60); }
     if (a === 'hA') { iosTick(); diagLog.push('A fired'); }
     if (a === 'hB') { iosTickVisible(); diagLog.push('B fired'); }
@@ -1739,6 +1819,7 @@ function openDiag() {
   });
   document.body.appendChild(d);
   info();
+  makeDialog(d, 'Sound and haptics check', () => d.remove());
 }
 const diagLog = [];
 function iosTickVisible() {
@@ -1759,11 +1840,11 @@ let held = null;
 function fireHaptic() { if (hapticPending) { hapticPending = false; haptic(true); } }
 cv.addEventListener('pointerup', () => {
   unlockAudio();
-  if (held) { clearTimeout(held.timer); if (!held.long) held.b.fn(); held = null; }
+  if (held) { clearTimeout(held.timer); if (!held.long) held.b.fn(); else if (held.b.release) held.b.release(); held = null; }
 });
 cv.addEventListener('touchend', () => { unlockAudio(); });
 cv.addEventListener('click', () => { unlockAudio(); fireHaptic(); });
-cv.addEventListener('pointercancel', () => { hapticPending = false; if (held) { clearTimeout(held.timer); held = null; } });
+cv.addEventListener('pointercancel', () => { hapticPending = false; if (held) { clearTimeout(held.timer); if (held.long && held.b.release) held.b.release(); held = null; } });
 cv.addEventListener('pointerdown', e => {
   unlockAudio();
   const x = (e.clientX - ox) / scale, y = (e.clientY - oy) / scale;
@@ -1771,12 +1852,86 @@ cv.addEventListener('pointerdown', e => {
   for (let i = buttons.length - 1; i >= 0; i--) {
     const b = buttons[i];
     if (x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) {
-      if (b.hold) { const h = { b, long: false }; h.timer = setTimeout(() => { h.long = true; b.hold(); }, 600); held = h; }
+      if (b.hold) { const h = { b, long: false }; h.timer = setTimeout(() => { h.long = true; b.hold(); }, b.ms || 600); held = h; }
       else b.fn();
       break;
     }
   }
 });
+
+// ---------- keyboard ----------
+function liveCols() { return [0, 1, 2, 3].filter(c => lv.cols[c].length).sort((a, b) => colX[a] - colX[b]); }
+window.addEventListener('keydown', e => {
+  if (document.getElementById('library') || document.getElementById('diag')) return; // dialogs handle their own keys
+  const k = e.key;
+  if (gate) {
+    if (/^[0-9]$/.test(k) && gate.input.length < 3) gate.input += k;
+    else if (k === 'Backspace' || k === 'c' || k === 'C') gate.input = '';
+    else if (k === 'Enter') { if (parseInt(gate.input, 10) === gate.a * gate.b) { gate = null; setKid(false); } else { const n = gate.wrong + 1; newGate(); gate.wrong = n; announce('Not quite. Here is a new one.'); } }
+    else if (k === 'Escape') gate = null;
+    else return;
+    e.preventDefault(); return;
+  }
+  if (coach) { if (k === 'Enter' || k === ' ' || k === 'Escape') { const c = coach.cards[coach.i]; markSeen(c.id); if (coach.i < coach.cards.length - 1) coach.i++; else coach = null; e.preventDefault(); } return; }
+  if (state !== 'play') {
+    if (k === 'Enter' && panelActions[0]) { panelActions[0](); e.preventDefault(); }
+    else if (/^[1-3]$/.test(k) && panelActions[+k - 1]) { panelActions[+k - 1](); e.preventDefault(); }
+    return;
+  }
+  kbUsed = true;
+  const n = /^[1-9]$/.test(k) ? +k : 0;
+  if (armed && n) {
+    if (armed === 'home') { const sl = slots[n - 1]; if (sl && sl.sent < sl.total && !sl.leave) doSendHome(n - 1); }
+    else { const c = liveCols()[n - 1]; if (c != null) {
+      const col = lv.cols[c];
+      if (armed === 'dig' && col[1] && !col[1].lock) doDigUp(col[1]);
+      if (armed === 'key') { const t = col.find((x, i) => x.lock && !x.opening && i < 3); if (t) doMasterKey(t); }
+    } }
+    e.preventDefault(); return;
+  }
+  if (n >= 1 && n <= 4) {
+    const c = liveCols()[n - 1]; const t = c != null && lv.cols[c][0];
+    if (t && !t.lock) { if (accessible(t)) takeTile(t); else groupOf(t).forEach(shake); }
+    else if (t && t.lock) keyHint = { key: t.lock, x: tilePos(t).x + TRAY.s / 2, y: TRAY.y + TRAY.s / 2, t: 0 };
+  } else if (n >= 5 && n <= 8 && !kid) armPower(POWERS[n - 5].id);
+  else if (k === 'Escape') armed = null;
+  else if (k === 'r' || k === 'R') startLevel(level, replaying);
+  else if (k === 'l' || k === 'L') openLibrary();
+  else if (k === 's' || k === 'S') { fxOn = !fxOn; try { localStorage.setItem('crumbcrew.fx', fxOn ? '1' : '0'); } catch (err) { } announce(fxOn ? 'Sound on' : 'Sound off'); }
+  else if (k === 'f' || k === 'F') { if (autoFast) { autoFast = false; speed = 1; } else speed = speed === 2 ? 1 : 2; announce(curSpeed() === 2 ? 'Double speed' : 'Normal speed'); }
+  else if (k === 'k' || k === 'K') { if (kid) newGate(); else setKid(true); }
+  else return;
+  e.preventDefault();
+});
+// holding a number key lights up that column's blocks, like press-and-hold on a tile
+window.addEventListener('keydown', e => { if (e.repeat && /^[1-4]$/.test(e.key) && state === 'play' && !armed) { const c = liveCols()[+e.key - 1]; if (c != null && lv.cols[c][0] && !lv.cols[c][0].lock) holdColor = lv.cols[c][0].color; } });
+window.addEventListener('keyup', e => { if (/^[1-4]$/.test(e.key)) holdColor = null; });
+
+// ---------- grown-up exit: hold Kid mode with two fingers for 3 seconds ----------
+const kidTouches = new Map(); let kidExitTimer = null;
+function inKidButton(e) { const x = (e.clientX - ox) / scale, y = (e.clientY - oy) / scale; return x >= 62 && x <= 118 && y >= 8 && y <= 52; }
+cv.addEventListener('pointerdown', e => {
+  if (!kid || !inKidButton(e)) return;
+  kidTouches.set(e.pointerId, true);
+  if (kidTouches.size >= 2 && !kidExitTimer) kidExitTimer = setTimeout(() => { kidExitTimer = null; kidTouches.clear(); gate = null; setKid(false); announce('Kid mode off.'); }, 3000);
+});
+const kidLift = e => { kidTouches.delete(e.pointerId); if (kidTouches.size < 2 && kidExitTimer) { clearTimeout(kidExitTimer); kidExitTimer = null; } };
+cv.addEventListener('pointerup', kidLift); cv.addEventListener('pointercancel', kidLift);
+
+// ---------- dialogs: focus goes in, Tab stays in, Escape closes, focus comes back ----------
+function makeDialog(d, label, onClose) {
+  d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-label', label);
+  const focusables = () => [...d.querySelectorAll('button, input, [tabindex="0"]')].filter(el => !el.disabled);
+  d.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); onClose(); cv.focus(); return; }
+    if (e.key !== 'Tab') return;
+    const f = focusables(); if (!f.length) return;
+    const i = f.indexOf(document.activeElement);
+    if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+  });
+  setTimeout(() => { const f = focusables(); if (f.length) f[0].focus(); }, 30);
+}
 
 // ---------- loop ----------
 let last = performance.now();
@@ -1791,4 +1946,4 @@ startLevel(level);
 requestAnimationFrame(frame);
 
 // test hook
-window.__cc = { armPower, doSendHome, doDigUp, doMasterKey, get armed() { return armed; }, get coins() { return coins; }, get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
+window.__cc = { setAssist, get holdColor() { return holdColor; }, armPower, doSendHome, doDigUp, doMasterKey, get armed() { return armed; }, get coins() { return coins; }, get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
