@@ -81,6 +81,7 @@ const BOARD = { x: 26, y: 76, size: 348 };
 const HOLE = { x: 200, y: 452 };
 const SLOT = { y: 478, s: 54, gap: 8, n: 6 };
 SLOT.x0 = (VW - (SLOT.n * SLOT.s + (SLOT.n - 1) * SLOT.gap)) / 2;
+const BAR = { y: 742 };
 const TRAY = { y: 560, s: 72, gapX: 12, gapY: 10, cols: 4 };
 TRAY.x0 = (VW - (TRAY.cols * TRAY.s + (TRAY.cols - 1) * TRAY.gapX)) / 2;
 const ANT_SPEED = 120;
@@ -453,6 +454,8 @@ function startLevel(L, replay) {
   ants = []; claimed = new Set(); state = 'play'; extraOpen = kid;
   stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = []; autoFast = false; introT = 0;
   planTeaching();
+  const ct0 = colTargets(); for (let c = 0; c < 4; c++) colX[c] = ct0[c];
+  galN = slotCount();
 }
 
 function extCenter(e) {
@@ -464,12 +467,21 @@ function baseSlots() {
   if (window.__slots) return window.__slots;
   return kid ? 5 : window.CC_LEVELS.difficulty(level % window.CC_LEVELS.count('adult')).slots;
 }
+let galN = 5; // displayed slot count, eased toward slotCount() so the row widens smoothly
 function slotPos(i) {
-  const n = baseSlots() + 1;
+  const n = galN;
   const x0 = (VW - (n * SLOT.s + (n - 1) * SLOT.gap)) / 2;
   return { x: x0 + i * (SLOT.s + SLOT.gap), y: SLOT.y };
 }
-function tilePos(t) { return { x: TRAY.x0 + t.col * (TRAY.s + TRAY.gapX), y: TRAY.y + t.ry * (TRAY.s + TRAY.gapY) }; }
+const colX = [0, 1, 2, 3].map(c => TRAY.x0 + c * (TRAY.s + TRAY.gapX));
+function colTargets() {
+  const live = [0, 1, 2, 3].filter(c => lv.cols[c].length);
+  const n = live.length, x0 = (VW - (n * TRAY.s + (n - 1) * TRAY.gapX)) / 2;
+  const out = colX.slice();
+  live.forEach((c, k) => { out[c] = x0 + k * (TRAY.s + TRAY.gapX); });
+  return out;
+}
+function tilePos(t) { return { x: colX[t.col], y: TRAY.y + t.ry * (TRAY.s + TRAY.gapY) }; }
 function curSpeed() { return autoFast ? 2 : speed; }
 function slotCount() { return baseSlots() + (extraOpen ? 1 : 0); }
 function freeSlots() { let n = 0; for (let i = 0; i < slotCount(); i++) if (!slots[i]) n++; return n; }
@@ -668,6 +680,10 @@ function update(dt) {
   confetti = confetti.filter(c => c.y < VH + 20);
 
   // tray settling animations
+  const ct = colTargets();
+  for (let c = 0; c < 4; c++) colX[c] = lerp(colX[c], ct[c], 1 - Math.exp(-dt * 10));
+  galN = lerp(galN, slotCount(), 1 - Math.exp(-dt * 10));
+  if (Math.abs(galN - slotCount()) < 0.01) galN = slotCount();
   for (const col of lv.cols) col.forEach((t, i) => {
     t.ry = lerp(t.ry, i, 1 - Math.exp(-dt * 12));
     if (t.shake) t.shake = Math.max(0, t.shake - dt);
@@ -942,7 +958,7 @@ function drawBoard() {
 
 function drawGallery() {
   // The slots live in a gallery dug under the nest hole, joined to it by a short tunnel.
-  const first = slotPos(0), last = slotPos(baseSlots());
+  const first = slotPos(0), last = slotPos(galN - 1);
   const gx = first.x - 10, gw = last.x + SLOT.s + 10 - gx, gy = SLOT.y - 10, gh = SLOT.s + 22;
   ctx.fillStyle = UI.loamHi;
   rrect(HOLE.x - 21, HOLE.y, 42, gy - HOLE.y + 8, 10); ctx.fill();
@@ -968,7 +984,7 @@ function drawHole() {
 
 function drawSlots() {
   // connectors for linked slots
-  for (let i = 0; i < baseSlots(); i++) {
+  for (let i = 0; i < slotCount() - 1; i++) {
     const a = slots[i], b = slots[i + 1];
     if (a && b && a.gid && a.gid === b.gid && a.anim >= 1 && b.anim >= 1) {
       const p = slotPos(i), q = slotPos(i + 1);
@@ -982,10 +998,10 @@ function drawSlots() {
       ctx.globalAlpha = 1;
     }
   }
-  for (let i = 0; i <= baseSlots(); i++) {
+  for (let i = 0; i < slotCount(); i++) {
     const p = slotPos(i);
     const s = slots[i];
-    const extra = i === baseSlots();
+    const extra = false;
     if (extra && !extraOpen) {
       ctx.save();
       ctx.setLineDash([5, 4]);
@@ -1047,7 +1063,7 @@ function drawChain(x, y, col) {
 
 function drawTray() {
   ctx.save();
-  ctx.beginPath(); ctx.rect(0, TRAY.y - 14, VW, VH - TRAY.y + 14); ctx.clip();
+  ctx.beginPath(); ctx.rect(0, TRAY.y - 14, VW, BAR.y - TRAY.y + 14); ctx.clip();
   const maxShow = 4;
   const now = performance.now() / 1000;
   const ties = [], seenG = new Set();
@@ -1104,12 +1120,46 @@ function drawTray() {
     }
   }
   ctx.restore();
-  // fade out the deep rows
-  const g = ctx.createLinearGradient(0, VH - 70, 0, VH);
+  // deeper rows fade into the power-up bar
+  const g = ctx.createLinearGradient(0, BAR.y - 48, 0, BAR.y);
   g.addColorStop(0, 'rgba(31,20,13,0)');
   g.addColorStop(1, 'rgba(31,20,13,1)');
   ctx.fillStyle = g;
-  ctx.fillRect(0, VH - 70, VW, 70);
+  ctx.fillRect(0, BAR.y - 48, VW, 48);
+}
+
+function drawPowerBar() {
+  // the bar runs to the bottom edge of the screen
+  ctx.fillStyle = UI.soilDeep;
+  ctx.fillRect(-ox / scale, BAR.y, cv.width / dpr / scale, VH - BAR.y + oy / scale + 4);
+  ctx.fillStyle = UI.loam;
+  ctx.fillRect(-ox / scale, BAR.y, cv.width / dpr / scale, 2);
+  if (kid) return; // Owen's extra slot is always free and open
+  const w = 176, h = 54, x = (VW - w) / 2, y = BAR.y + 12;
+  const used = extraOpen, afford = coins >= EXTRA_PRICE;
+  ctx.save();
+  ctx.globalAlpha = used ? 0.55 : afford ? 1 : 0.6;
+  ctx.fillStyle = UI.soilDeep; rrect(x, y + 4, w, h, 18); ctx.fill();
+  ctx.fillStyle = UI.loam; rrect(x, y, w, h, 18); ctx.fill();
+  ctx.strokeStyle = used ? UI.loamHi : UI.amber; ctx.lineWidth = 2; rrect(x + 1, y + 1, w - 2, h - 2, 17); ctx.stroke();
+  // icon: a slot with a plus
+  ctx.setLineDash([4, 3]); ctx.strokeStyle = UI.amber; ctx.lineWidth = 2;
+  rrect(x + 12, y + 11, 32, 32, 9); ctx.stroke(); ctx.setLineDash([]);
+  numText(used ? '✓' : '+', x + 28, y + 27, 20, UI.amber);
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = UI.bone; ctx.font = `17px ${DISPLAY}`;
+  ctx.fillText(used ? 'Slot added' : 'Extra slot', x + 54, y + 19);
+  if (!used) {
+    drawCoin(x + 60, y + 38, 6);
+    ctx.fillStyle = UI.amber; ctx.font = `15px ${DISPLAY}`;
+    ctx.fillText(String(EXTRA_PRICE), x + 70, y + 39);
+  } else {
+    ctx.fillStyle = UI.boneDim; ctx.font = `600 12px ${TEXT}`;
+    ctx.fillText('for this level', x + 54, y + 38);
+  }
+  ctx.restore();
+  ctx.textAlign = 'center';
+  if (!used && state === 'play') button(x, y, w, h, buyExtra);
 }
 
 function chip(x, y, w, h, active) {
@@ -1485,6 +1535,7 @@ function render() {
   drawHole();
   drawSlots();
   drawTray();
+  drawPowerBar();
   for (const a of ants) drawAnt(a);
   drawFx();
   drawIntro();
