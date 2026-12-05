@@ -1106,9 +1106,9 @@
       if (c === null) continue;
       if (rows[y][x] === '.') {
         if (bgTones < 2) continue;
-        const v = Math.sin(x / k * 0.55 + ph) * Math.cos(y / k * 0.5 + pv) + Math.sin((x + y) / k * 0.21 + pv) * 0.5;
-        if (v > 0.45) g[i] = mixHex(c, 0.28);
-        else if (bgTones > 2 && v < -0.6) g[i] = mixHex(c, -0.22);
+        const v = Math.sin(x / k * 0.32 + ph) * Math.cos(y / k * 0.3 + pv) + Math.sin((x + y) / k * 0.13 + pv) * 0.5;
+        if (v > 0.45) g[i] = mixHex(c, 0.2);
+        else if (bgTones > 2 && v < -0.6) g[i] = mixHex(c, -0.17);
       } else if (subjectShade) {
         const d = x + y + Math.sin(x / k * 0.9 + ph) * 1.5 * k;
         if (d > cut) g[i] = mixHex(c, -0.2);

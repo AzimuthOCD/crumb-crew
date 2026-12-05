@@ -56,7 +56,7 @@ const ease = t => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 
 // ---------- UI tokens ----------
 // A cut through an ant farm: soil above, dug-out chambers below, amber for progress.
-const TIER_COLOR = [null, '#ffb547', '#ff5a4e'];
+const TIER_COLOR = [null, '#ffb547', '#d33a2f'];
 const UI = {
   soil: '#33211a', soilDeep: '#1f140d', loam: '#4a3122', loamHi: '#5f402d',
   chamber: '#170e09', nook: '#26180f', amber: '#ffb547', bone: '#f2dcc2',
@@ -77,7 +77,7 @@ const KEYS = { ruby: '#ff3b5c', jade: '#22c77a', gold: '#ffb000', violet: '#a35c
 const KEY_ORDER = ['gold', 'jade', 'ruby', 'violet'];
 
 // ---------- layout ----------
-const BOARD = { x: 20, y: 64, size: 360 };
+const BOARD = { x: 26, y: 76, size: 348 };
 const HOLE = { x: 200, y: 452 };
 const SLOT = { y: 478, s: 54, gap: 8, n: 6 };
 SLOT.x0 = (VW - (SLOT.n * SLOT.s + (SLOT.n - 1) * SLOT.gap)) / 2;
@@ -231,10 +231,11 @@ function addPuzzles(lv, df, rnd) {
     const want = Math.round(W * H * (df.tier === 2 ? 0.032 : 0.015));
     const spots = [];
     for (let i = 0; i < W * H; i++) if (lv.cells[i] === base && depth[i] >= 2 && !taken.has(i)) spots.push(i);
+    lv.trickCount = 0;
     for (let k = 0; k < want && spots.length; k++) {
       const i = spots.splice(Math.floor(rnd() * spots.length), 1)[0];
       if (nb(i).some(n => lv.cells[n] === trick)) continue;
-      lv.cells[i] = trick;
+      lv.cells[i] = trick; lv.trickCount++;
     }
   }
   return tunnels;
@@ -342,7 +343,9 @@ function buildLevel(L) {
     if (used.has(i)) break;
     used.add(i);
     const ch = chunks[i];
-    const cell = ch.cells[Math.floor(rnd() * ch.cells.length)];
+    const free = ch.cells.filter(c => !lv.keys.has(c)); // never stack two keys on one block
+    if (!free.length) continue;
+    const cell = free[Math.floor(rnd() * free.length)];
     const key = KEY_ORDER[j];
     lv.keys.set(cell, key);
     const col = Math.floor(rnd() * 4);
@@ -369,11 +372,43 @@ function buildLevel(L) {
   for (const c of cols) c.forEach((t, i) => { t.ry = i + 1.5; });
   lv.cols = cols;
   lv.tier = df ? df.tier : 0; lv.tierName = df ? df.name : '';
+  lv.tunnelCount = tunnels.length;
   return lv;
 }
 
 // ---------- game state ----------
-let introT = 9;
+let introT = 9, keyHint = null;
+// ---------- teaching: level 1 tutorial and one-time cards for each new mechanic ----------
+let seen = new Set();
+try { seen = new Set(JSON.parse(localStorage.getItem('crumbcrew.seen') || '[]')); } catch (e) { }
+function markSeen(k) { seen.add(k); try { localStorage.setItem('crumbcrew.seen', JSON.stringify([...seen])); } catch (e) { } }
+let coach = null, pendingCards = [], tut = null, libHint = false;
+const CARDS = {
+  lock: ['Locked tiles', 'A key is hidden in the picture. When a crew carries off the block under it, the matching lock opens. Tap a lock to see where its key is.'],
+  link: ['Linked tiles', 'Tied tiles go out together, need a free slot each, and only clear once both reach 0.'],
+  tunnel: ['Tunnels', 'A colored trail leads to a buried key. Send that crew early and it digs straight in, instead of eating the outside.'],
+  trick: ['Trick blocks', 'Odd-shade specks hide inside the biggest color. Their crew has to wait until the specks are uncovered, so don\'t send it too early.'],
+};
+const KID_CARDS = {
+  link: ['Tied tiles', 'Tied tiles go together and finish together!'],
+};
+function planTeaching() {
+  pendingCards = []; tut = null; coach = null;
+  if (replaying) return;
+  const tk = kid ? 'kidtut' : 'tut';
+  if (level === 0 && !seen.has(tk)) tut = { step: 0, t: 0, key: tk };
+  const has = { lock: lv.keys.size > 0, link: lv.cols.some(c => c.some(t => t.gid)), tunnel: lv.tunnelCount > 0, trick: lv.trickCount > 0 };
+  for (const k of ['lock', 'link', 'tunnel', 'trick']) {
+    const card = kid ? KID_CARDS[k] : CARDS[k];
+    const id = (kid ? 'kid_' : '') + k;
+    if (has[k] && card && !seen.has(id)) pendingCards.push({ id, title: card[0], body: card[1] });
+  }
+}
+function tutText(step) {
+  return kid
+    ? ['Tap a block to send the ants!', 'The ants carry away blocks of their color.', 'When it hits 0, it\'s done!'][step]
+    : ['Tap a tile to send its crew.', 'The crew hauls every block of its color it can reach.', 'When a tile reaches 0, its slot frees up for the next one.'][step];
+}
 // Coins: earned by winning, spent on the extra-slot power-up.
 const EXTRA_PRICE = 30, WIN_COINS = [10, 20, 35];
 let coins = 60, earned = 0, toast = null;
@@ -417,6 +452,7 @@ function startLevel(L, replay) {
   slots = new Array(SLOT.n).fill(null);
   ants = []; claimed = new Set(); state = 'play'; extraOpen = kid;
   stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = []; autoFast = false; introT = 0;
+  planTeaching();
 }
 
 function extCenter(e) {
@@ -462,6 +498,7 @@ function takeTile(t) {
   const g = groupOf(t).sort((a, b) => a.col - b.col || lv.cols[a.col].indexOf(a) - lv.cols[b.col].indexOf(b));
   if (freeSlots() < g.length) { shake(t); return false; }
   if (fxOn) { if (navigator.vibrate) haptic(); else hapticPending = true; }
+  if (tut && tut.step === 0) { tut.step = 1; tut.t = 0; }
   // Prefer a contiguous run of free slots so linked tiles sit side by side.
   const n = slotCount();
   let startI = -1;
@@ -615,8 +652,15 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // ---------- update ----------
 function update(dt) {
   introT += dt;
-  if (toast && (toast.t += dt) > 2.6) toast = null;
-  if (gate || libraryOpen) return;
+  if (keyHint && (keyHint.t += dt) > 1.8) keyHint = null;
+  if (toast && (toast.t += dt) > 1.9) toast = null;
+  if (gate || libraryOpen || coach) return;
+  if (pendingCards.length && state === 'play' && (!lv.tier || introT > 1.8)) { coach = { cards: pendingCards, i: 0 }; pendingCards = []; return; }
+  if (tut) {
+    tut.t += dt;
+    if (tut.step === 1 && tut.t > 3.5) { tut.step = 2; tut.t = 0; }
+    if (tut.step === 2 && tut.t > 4) { markSeen(tut.key); tut = null; }
+  }
   const gdt = dt * curSpeed();
   for (const f of fx) f.t += dt;
   fx = fx.filter(f => f.t < f.life);
@@ -703,6 +747,8 @@ function update(dt) {
     if (winT > 0.5) {
       state = 'win';
       earned = kid || replaying ? 0 : WIN_COINS[lv.tier || 0];
+      libHint = !replaying && !seen.has('library');
+      if (libHint) markSeen('library');
       if (earned) { coins += earned; saveCoins(); }
       for (let i = 0; i < 120; i++) confetti.push({
         x: VW / 2 + (Math.random() - 0.5) * 120, y: 300, vx: (Math.random() - 0.5) * 520, vy: -250 - Math.random() * 450,
@@ -890,7 +936,7 @@ function drawBoard() {
   ctx.fillStyle = UI.chamber;
   rrect(px, py, pw, 5, 2.5); ctx.fill();
   const prog = 1 - lv.remaining / lv.total;
-  if (prog > 0) { ctx.fillStyle = UI.amber; rrect(px, py, Math.max(5, pw * prog), 5, 2.5); ctx.fill(); }
+  if (prog > 0) { ctx.fillStyle = UI.bone; rrect(px, py, Math.max(5, pw * prog), 5, 2.5); ctx.fill(); }
 }
 
 function drawGallery() {
@@ -971,17 +1017,31 @@ function drawSlots() {
     ctx.translate(x + SLOT.s / 2, y + SLOT.s / 2);
     ctx.scale(sc, sc);
     const left = s.total - s.done;
-    drawTileFace(-SLOT.s / 2, -SLOT.s / 2, SLOT.s, s.color, String(left), 1 - s.leave);
-    if (s.blocked && s.sent < s.total) {
-      ctx.globalAlpha = reduceMotion ? 1 : 0.6 + 0.4 * Math.sin(performance.now() / 180);
-      ctx.fillStyle = UI.ink;
-      ctx.beginPath(); ctx.arc(SLOT.s / 2 - 8, -SLOT.s / 2 + 8, 7, 0, 7); ctx.fill();
-      ctx.fillStyle = UI.bone;
-      ctx.font = `700 10px ${TEXT}`;
-      ctx.fillText('z', SLOT.s / 2 - 8, -SLOT.s / 2 + 8);
+    const waiting = s.gid && left === 0 && s.leave === 0;
+    const stuck = s.blocked && s.sent < s.total;
+    drawTileFace(-SLOT.s / 2, -SLOT.s / 2, SLOT.s, s.color, waiting ? null : String(left), 1 - s.leave);
+    if (stuck) {
+      // stuck: no reachable block of this color right now
+      ctx.fillStyle = 'rgba(23,14,9,.45)'; rrect(-SLOT.s / 2, -SLOT.s / 2, SLOT.s, SLOT.s - 2, SLOT.s * 0.2); ctx.fill();
+      numText(String(left), 0, -2, SLOT.s * 0.42);
+      const bx = SLOT.s / 2 - 9, by = -SLOT.s / 2 + 9;
+      ctx.fillStyle = UI.ink; ctx.beginPath(); ctx.arc(bx, by, 8, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#ff8a7a'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(bx, by, 4.5, 0, 7); ctx.moveTo(bx - 3.2, by + 3.2); ctx.lineTo(bx + 3.2, by - 3.2); ctx.stroke();
     }
+    if (waiting) drawChain(0, -2, UI.ink);
     ctx.restore();
   }
+}
+
+// A small chain: "done, waiting on its linked partner".
+function drawChain(x, y, col) {
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(-0.6);
+  ctx.strokeStyle = col; ctx.lineWidth = 3.5;
+  rrect(-13, -5, 15, 10, 5); ctx.stroke();
+  rrect(-2, -5, 15, 10, 5); ctx.stroke();
+  ctx.restore();
 }
 
 function drawTray() {
@@ -1004,12 +1064,14 @@ function drawTray() {
       const pa = tilePos(a.t), pb = tilePos(b.t);
       const x1 = pa.x + TRAY.s / 2, y1 = pa.y + TRAY.s / 2, x2 = pb.x + TRAY.s / 2, y2 = pb.y + TRAY.s / 2;
       ctx.lineCap = 'round';
+      ctx.globalAlpha = Math.abs(a.r - b.r) > 1 ? 0.45 : 1;
       ctx.strokeStyle = UI.soilDeep; ctx.lineWidth = 20;
       ctx.beginPath(); ctx.moveTo(x1, y1 + 3); ctx.lineTo(x2, y2 + 3); ctx.stroke();
       ctx.strokeStyle = a.t.color; ctx.lineWidth = 14;
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
       ctx.strokeStyle = shade(a.t.color, 0.35); ctx.lineWidth = 4;
       ctx.beginPath(); ctx.moveTo(x1, y1 - 3); ctx.lineTo(x2, y2 - 3); ctx.stroke();
+      ctx.globalAlpha = 1;
     }
     for (const col of lv.cols) {
       const t = col[r];
@@ -1029,6 +1091,7 @@ function drawTray() {
         drawPadlock(0, -4, TRAY.s * 0.85, t.lock, op);
         ctx.restore();
         if (r > 0) { ctx.fillStyle = 'rgba(31,20,13,.45)'; rrect(x, y, TRAY.s, TRAY.s, TRAY.s * 0.2); ctx.fill(); }
+        if (state === 'play' && !op) button(x, y, TRAY.s, TRAY.s, () => { shake(t); keyHint = { key: t.lock, x: x + TRAY.s / 2, y: y + TRAY.s / 2, t: 0 }; });
         continue;
       }
       const bob = acc && state === 'play' && !reduceMotion ? Math.sin(now * 3 + t.col) * 1.2 : 0;
@@ -1051,7 +1114,7 @@ function drawTray() {
 function chip(x, y, w, h, active) {
   ctx.fillStyle = UI.soilDeep;
   rrect(x, y + 3, w, h, 13); ctx.fill();
-  ctx.fillStyle = active ? UI.amber : UI.loam;
+  ctx.fillStyle = active ? UI.bone : UI.loam;
   rrect(x, y, w, h, 13); ctx.fill();
 }
 
@@ -1129,6 +1192,13 @@ function drawHeader() {
   const fast = curSpeed() === 2;
   chip(VW - 62, top, 50, h, fast);
   numText(fast ? '2x' : '1x', VW - 37, top + h / 2 + 1, 20, fast ? UI.ink : UI.bone);
+  if (!kid) {
+    ctx.font = `15px ${DISPLAY}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = UI.amber;
+    ctx.fillText(String(coins), VW - 14, 66);
+    drawCoin(VW - 22 - ctx.measureText(String(coins)).width, 65.5, 6);
+    ctx.textAlign = 'center';
+  }
   button(VW - 62, top, 50, h, () => { if (autoFast) { autoFast = false; speed = 1; } else speed = speed === 2 ? 1 : 2; try { localStorage.setItem('crumbcrew.speed', String(speed)); } catch (e) { } });
 }
 
@@ -1157,17 +1227,90 @@ function drawCoin(x, y, r) {
   ctx.fillStyle = '#ffe3a8'; ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.3, 0, 7); ctx.fill();
 }
 
+function drawKeyHint() {
+  if (!keyHint) return;
+  let cell = -1;
+  for (const [c, k] of lv.keys) if (k === keyHint.key) cell = c;
+  if (cell < 0) { keyHint = null; return; }
+  const kx = lv.bx + (cell % lv.W + 1.5) * lv.cs, ky = lv.by + (((cell / lv.W) | 0) + 1.5) * lv.cs;
+  const t = keyHint.t, a = Math.min(1, t / 0.15, (1.8 - t) / 0.4);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, a);
+  ctx.strokeStyle = KEYS[keyHint.key]; ctx.lineWidth = 2; ctx.setLineDash([4, 6]);
+  ctx.beginPath(); ctx.moveTo(keyHint.x, keyHint.y - 30); ctx.lineTo(kx, ky); ctx.stroke();
+  ctx.setLineDash([]); ctx.lineWidth = 3;
+  const pr = reduceMotion ? 16 : 12 + (t * 1.6 % 1) * 14;
+  ctx.beginPath(); ctx.arc(kx, ky, pr, 0, 7); ctx.stroke();
+  ctx.restore();
+}
+
+function drawTutorial() {
+  if (!tut || state !== 'play' || coach) return;
+  const text = tutText(tut.step);
+  ctx.save();
+  ctx.font = `600 14px ${TEXT}`;
+  const lines = wrapText(text, 280), w = Math.min(320, Math.max(...lines.map(l => ctx.measureText(l).width)) + 36), h = 18 + lines.length * 19;
+  const y = 418 - h;
+  ctx.fillStyle = UI.bone; rrect((VW - w) / 2, y, w, h, 14); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(VW / 2 - 8, y + h); ctx.lineTo(VW / 2 + 8, y + h); ctx.lineTo(VW / 2, y + h + 8); ctx.fill();
+  ctx.fillStyle = UI.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  lines.forEach((l, i) => ctx.fillText(l, VW / 2, y + 18 + i * 19));
+  if (tut.step === 0) {
+    // point at the first tile you can tap
+    const front = lv.cols.map(c => c[0]).filter(x => x && accessible(x));
+    const t = front.find(x => findTarget(lv, x.color, claimed)) || front[0];
+    if (t) {
+      const p = tilePos(t), cx = p.x + TRAY.s / 2, cy = p.y + TRAY.s / 2;
+      const k = reduceMotion ? 0.5 : (performance.now() / 900) % 1;
+      ctx.strokeStyle = UI.bone; ctx.lineWidth = 3; ctx.globalAlpha = 1 - k;
+      ctx.beginPath(); ctx.arc(cx, cy, 26 + k * 22, 0, 7); ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = UI.bone; ctx.strokeStyle = UI.ink; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(cx + 14, cy + 18, 9, 0, 7); ctx.fill(); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawCoach() {
+  if (!coach) return;
+  buttons = []; // the card captures every tap
+  const c = coach.cards[coach.i];
+  ctx.fillStyle = 'rgba(15,9,6,.6)';
+  ctx.fillRect(-ox / scale, -oy / scale, cv.width / dpr / scale, cv.height / dpr / scale);
+  const w = 312, x = (VW - w) / 2;
+  ctx.font = `500 15px ${TEXT}`;
+  const lines = wrapText(c.body, w - 56);
+  const h = 76 + lines.length * 21 + 84, y = 250;
+  panel(x, y, w, h);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = UI.boneDim; ctx.font = `13px ${DISPLAY}`;
+  ctx.fillText(coach.cards.length > 1 ? `New here (${coach.i + 1} of ${coach.cards.length})` : 'New here', VW / 2, y + 26);
+  ctx.fillStyle = UI.bone; ctx.font = `28px ${DISPLAY}`;
+  ctx.fillText(c.title, VW / 2, y + 52);
+  ctx.font = `500 15px ${TEXT}`; ctx.fillStyle = 'rgba(242,220,194,.78)';
+  lines.forEach((l, i) => ctx.fillText(l, VW / 2, y + 84 + i * 21));
+  const by = y + h - 70, bx = x + 28, bw = w - 56;
+  ctx.fillStyle = shade('#5dbb4c', -0.35); rrect(bx, by + 5, bw, 52, 16); ctx.fill();
+  ctx.fillStyle = '#5dbb4c'; rrect(bx, by, bw, 52, 16); ctx.fill();
+  numText(coach.i < coach.cards.length - 1 ? 'Next' : 'Got it', VW / 2, by + 26, 22);
+  button(bx, by, bw, 52, () => {
+    markSeen(c.id);
+    if (coach.i < coach.cards.length - 1) coach.i++; else coach = null;
+  });
+}
+
 function drawToast() {
   if (!toast) return;
-  const a = Math.min(1, toast.t / 0.15, (2.6 - toast.t) / 0.3);
+  const a = Math.min(1, toast.t / 0.15, (1.9 - toast.t) / 0.3);
   ctx.save();
   ctx.globalAlpha = Math.max(0, a);
   ctx.font = `600 13px ${TEXT}`;
   const w = Math.min(VW - 24, ctx.measureText(toast.text).width + 28);
   ctx.fillStyle = 'rgba(15,9,6,.9)';
-  rrect((VW - w) / 2, 438, w, 30, 15); ctx.fill();
+  rrect((VW - w) / 2, 84, w, 30, 15); ctx.fill();
   ctx.fillStyle = UI.bone; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(toast.text, VW / 2, 453.5, w - 20);
+  ctx.fillText(toast.text, VW / 2, 99.5, w - 20);
   ctx.restore();
 }
 
@@ -1239,10 +1382,11 @@ function drawOverlay() {
   const win = state === 'win';
   const title = win ? (kid ? 'Great job, Owen!' : 'Picture hauled') : (kid ? 'Oops, stuck!' : 'Colony jammed');
   const body = win && replaying ? `${lv.title} is all hauled away. Replays don't earn coins.` : win ? (earned ? `${lv.title} is all hauled away. You earned ${earned} coins and have ${coins}.` : `${lv.title} is all hauled away.`) : (kid ? 'Let\'s try that one again.' : 'Every slot is waiting on a color no crew can reach yet.' + (!extraOpen && coins < EXTRA_PRICE ? ` The extra slot costs ${EXTRA_PRICE} coins and you have ${coins}.` : ''));
+  const fullBody = win && libHint ? body + ' Beaten levels go to your Library: tap the level title to open it.' : body;
   const nBtn = win ? (replaying ? 2 : 1) : (!extraOpen && coins >= EXTRA_PRICE ? 2 : 1);
   const w = 312, x = (VW - w) / 2;
   ctx.font = `500 15px ${TEXT}`;
-  const lines = wrapText(body, w - 56);
+  const lines = wrapText(fullBody, w - 56);
   const h = 84 + lines.length * 21 + 18 + nBtn * 64;
   const y = 236;
   panel(x, y, w, h);
@@ -1251,7 +1395,7 @@ function drawOverlay() {
   ctx.font = `32px ${DISPLAY}`;
   ctx.fillText(title, VW / 2, y + 46);
   ctx.font = `500 15px ${TEXT}`;
-  ctx.fillStyle = UI.boneDim;
+  ctx.fillStyle = 'rgba(242,220,194,.78)';
   lines.forEach((l, i) => ctx.fillText(l, VW / 2, y + 84 + i * 21));
   const bx = x + 28, bw = w - 56;
   let by = y + 84 + lines.length * 21 + 10;
@@ -1319,7 +1463,7 @@ function drawGate() {
   ctx.font = `600 15px ${TEXT}`;
   ctx.fillStyle = UI.boneDim;
   ctx.fillText('Cancel', VW / 2, cy + 14);
-  button(VW / 2 - 60, cy, 120, 30, () => { gate = null; });
+  button(VW / 2 - 70, cy - 7, 140, 44, () => { gate = null; });
 }
 
 function render() {
@@ -1343,9 +1487,12 @@ function render() {
   for (const a of ants) drawAnt(a);
   drawFx();
   drawIntro();
+  drawKeyHint();
+  drawTutorial();
   drawToast();
   drawOverlay();
   drawUpdateButton();
+  drawCoach();
   drawGate();
 }
 
@@ -1365,7 +1512,7 @@ function openLibrary() {
         <div style="font:28px 'Lilita One',system-ui">${kid ? "Owen's library" : 'Library'}</div>
         <div style="color:rgba(242,220,194,.6);font-size:13px;margin-top:2px">${cur === 0 ? 'Beat a level and it shows up here.' : `Tap a picture to replay it. You've beaten ${Math.min(cur, total)} of ${total}.`}</div>
       </div>
-      <button id="libClose" style="border:0;border-radius:14px;background:#4a3122;color:#f2dcc2;font:600 15px system-ui;padding:12px 16px;min-height:44px">Close</button>
+      <button id="libClose" style="border:0;border-radius:13px;background:#4a3122;box-shadow:0 3px 0 #1f140d;color:#f2dcc2;font:600 15px system-ui;padding:12px 16px;min-height:44px">Close</button>
     </div>
     <div style="flex:1;min-height:0;width:100%;overflow-y:auto;-webkit-overflow-scrolling:touch">
       <div id="libGrid" style="width:min(420px,100%);margin:0 auto;box-sizing:border-box;padding:6px 16px calc(24px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:max-content;gap:12px"></div>
@@ -1390,7 +1537,7 @@ function openLibrary() {
     pic.g.forEach((h, j) => { if (h) { x.fillStyle = h; x.fillRect((j % pic.W) * k, Math.floor(j / pic.W) * k, k, k); } });
     const tag = isCur ? 'Current' : df.tier ? df.name : '';
     card.innerHTML = `<div style="font:17px 'Lilita One',system-ui;margin-top:7px">Level ${L + 1}</div>
-      <div style="font-size:11px;color:rgba(242,220,194,.6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${pic.title}</div>
+      <div style="font-size:12px;color:rgba(242,220,194,.72);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${pic.title}</div>
       ${tag ? `<div style="display:inline-block;margin-top:5px;padding:1px 8px;border-radius:9px;font:12px 'Lilita One',system-ui;background:${isCur ? '#f2dcc2' : tierCol[df.tier]};color:${isCur || df.tier === 1 ? '#22140c' : '#fff'}">${tag}</div>` : ''}`;
     card.prepend(c);
     card.onclick = () => { close(); startLevel(L, !isCur); };
@@ -1404,7 +1551,7 @@ function openDiag() {
   const d = document.createElement('div');
   d.id = 'diag';
   d.style.cssText = 'position:fixed;inset:0;background:rgba(15,9,6,.8);display:flex;align-items:center;justify-content:center;z-index:9;font:15px system-ui,sans-serif;color:#f2dcc2';
-  d.innerHTML = `<div style="background:#4a3122;border:2px solid #5f402d;border-radius:24px;padding:18px;width:min(340px,90vw);box-sizing:border-box">
+  d.innerHTML = `<div style="background:#4a3122;border:2px solid #5f402d;border-radius:26px;padding:18px;width:min(340px,90vw);box-sizing:border-box">
     <div style="font:22px \"Lilita One\",system-ui;margin-bottom:8px">Sound &amp; haptics check</div>
     <pre id="dinfo" style="white-space:pre-wrap;font:12px ui-monospace,monospace;background:#170e09;color:#f2dcc2;border-radius:12px;padding:10px;margin:0 0 10px"></pre>
     <button data-a="pop">1. Play pop</button>
@@ -1414,7 +1561,7 @@ function openDiag() {
     <button data-a="fx">Sound + haptics: <b id="dfx"></b></button>
     <button data-a="close" style="background:#6b4a35">Close</button>
   </div>`;
-  d.querySelectorAll('button').forEach(b => b.style.cssText = 'display:block;width:100%;margin:6px 0;padding:11px;border:0;border-radius:12px;background:#2f6fd0;color:#fff;font:700 15px system-ui;' + (b.style.cssText || ''));
+  d.querySelectorAll('button').forEach(b => b.style.cssText = 'display:block;width:100%;margin:6px 0;padding:13px;border:0;border-radius:16px;min-height:44px;background:#2f6fd0;color:#fff;font:700 15px system-ui;' + (b.style.cssText || ''));
   d.querySelector('[data-a=close]').style.background = '#5f402d';
   const info = () => {
     const m = navigator.userAgent.match(/OS (\d+)_(\d+)/);
@@ -1491,4 +1638,4 @@ startLevel(level);
 requestAnimationFrame(frame);
 
 // test hook
-window.__cc = { openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
+window.__cc = { get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
