@@ -1296,9 +1296,9 @@ function drawHeader() {
   ctx.beginPath(); ctx.moveTo(43, 18); ctx.lineTo(45, 29); ctx.lineTo(35, 25); ctx.closePath(); ctx.fill();
   button(12, top, 44, h, () => startLevel(level, replaying));
 
-  // Owen (kid mode)
+  // Kid mode button: bright and inviting in your mode, dull and easy to ignore while a kid plays
   const ox0 = 62, ow = 56;
-  if (kid) {
+  if (!kid) {
     ctx.fillStyle = UI.soilDeep; rrect(ox0, top + 3, ow, h, 13); ctx.fill();
     const g = ctx.createLinearGradient(ox0, top, ox0 + ow, top + h);
     g.addColorStop(0, '#2f9bff'); g.addColorStop(0.5, '#a35cff'); g.addColorStop(1, '#ff7eb6');
@@ -1310,9 +1310,16 @@ function drawHeader() {
       ctx.lineTo(ox0 + ow - 9 + Math.cos(a2) * r, top + 9 + Math.sin(a2) * r);
     }
     ctx.fill();
-  } else chip(ox0, top, ow, h, false);
-  numText('Kid', ox0 + ow / 2, top + 15, 14, UI.bone);
-  numText('mode', ox0 + ow / 2, top + 31, 14, UI.bone);
+    numText('Kid', ox0 + ow / 2, top + 15, 14, '#fff');
+    numText('mode', ox0 + ow / 2, top + 31, 14, '#fff');
+  } else {
+    // no lift, no color, faint label: it reads as part of the dirt
+    ctx.fillStyle = 'rgba(74,49,34,.45)'; rrect(ox0, top, ow, h, 13); ctx.fill();
+    ctx.font = `600 11px ${TEXT}`; ctx.fillStyle = 'rgba(242,220,194,.32)';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('Kid', ox0 + ow / 2, top + 16);
+    ctx.fillText('mode', ox0 + ow / 2, top + 30);
+  }
   button(ox0, top, ow, h, () => { if (kid) newGate(); else setKid(true); });
 
   // sound + haptics (tap to mute, hold for the check screen)
