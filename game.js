@@ -550,7 +550,7 @@ function rescue() {
     if (s.gid) for (const o of slots) if (o && o !== s && o.gid === s.gid) o.gid = 0; // partner may clear alone now
     let ci = 0;
     for (let c = 1; c < 4; c++) if (lv.cols[c].length < lv.cols[ci].length) ci = c;
-    lv.cols[ci].unshift({ id: tileId++, color: s.color, total: s.total - s.done, gid: 0, lock: null, col: ci, ry: -1 });
+    lv.cols[ci].unshift({ id: tileId++, color: s.color, total: s.total - s.sent, gid: 0, lock: null, col: ci, ry: -1 });
     const p = slotPos(i);
     fx.push({ kind: 'pop', x: p.x + SLOT.s / 2, y: p.y + SLOT.s / 2, color: s.color, t: 0, life: 0.45 });
     slots[i] = null;
@@ -693,8 +693,9 @@ function update(dt) {
         if (f) { spawnAnt(s, f); s.sent++; s.cool = 0.085; s.blocked = false; }
         else { s.blocked = true; s.cool = 0.2; }
       }
-    } else if (s.done >= s.total) {
-      if (s.gid && slots.some(o => o && o !== s && o.gid === s.gid && o.done < o.total)) continue;
+    } else {
+      // every ant has left: the tile clears now (linked tiles wait for their partner's last ant)
+      if (s.gid && slots.some(o => o && o !== s && o.gid === s.gid && o.sent < o.total)) continue;
       s.leave += dt * 5;
       if (s.leave >= 1) {
         fx.push({ kind: 'pop', x: slotPos(i).x + SLOT.s / 2, y: SLOT.y + SLOT.s / 2, color: s.color, t: 0, life: 0.45 });
@@ -760,7 +761,7 @@ function update(dt) {
 
   // stuck?
   let stuck = ants.length === 0 && flyKeys.length === 0;
-  if (stuck) for (const s of slots) if (s && (s.anim < 1 || (!s.blocked && s.done < s.total) || s.leave > 0)) { stuck = false; break; }
+  if (stuck) for (const s of slots) if (s && (s.anim < 1 || (!s.blocked && s.sent < s.total) || s.leave > 0)) { stuck = false; break; }
   if (stuck) for (const col of lv.cols) for (const t of col) if (t.opening) stuck = false;
   if (stuck) {
     const free = freeSlots();
@@ -1016,7 +1017,7 @@ function drawSlots() {
     ctx.save();
     ctx.translate(x + SLOT.s / 2, y + SLOT.s / 2);
     ctx.scale(sc, sc);
-    const left = s.total - s.done;
+    const left = s.total - s.sent; // counts down as each ant heads out
     const waiting = s.gid && left === 0 && s.leave === 0;
     const stuck = s.blocked && s.sent < s.total;
     drawTileFace(-SLOT.s / 2, -SLOT.s / 2, SLOT.s, s.color, waiting ? null : String(left), 1 - s.leave);
