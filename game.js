@@ -412,6 +412,49 @@ function tutText(step) {
 }
 // Coins: earned by winning, spent on the extra-slot power-up.
 const EXTRA_PRICE = 30, WIN_COINS = [10, 20, 35];
+// Power-ups: each one once per level, paid only when it's actually used.
+const POWERS = [
+  { id: 'extra', name: 'Extra slot', price: 30 },
+  { id: 'home', name: 'Send home', price: 25, hint: 'Tap a tile in a slot to send it back to the tray.' },
+  { id: 'dig', name: 'Dig up', price: 35, hint: 'Tap any tile in the tray to pull it to the front.' },
+  { id: 'key', name: 'Master key', price: 40, hint: 'Tap a lock to open it.' },
+];
+let armed = null, usedPU = {};
+function powerUsed(id) { return id === 'extra' ? extraOpen : !!usedPU[id]; }
+function pay(id) { const p = POWERS.find(x => x.id === id); coins -= p.price; saveCoins(); usedPU[id] = true; armed = null; }
+function armPower(id) {
+  const p = POWERS.find(x => x.id === id);
+  if (id === 'extra') { buyExtra(); return; }
+  if (armed === id) { armed = null; return; }
+  if (powerUsed(id)) { showToast(`${p.name} is used up for this level.`); return; }
+  if (coins < p.price) { showToast(`${p.name} costs ${p.price} coins. You have ${coins}.`); return; }
+  if (id === 'key' && !lv.cols.some(c => c.some(t => t.lock && !t.opening))) { showToast('There are no locks to open.'); return; }
+  if (id === 'home' && !slots.some(x => x && x.sent < x.total && !x.leave)) { showToast('No tile in the slots to send home.'); return; }
+  armed = id; toast = null;
+}
+function doSendHome(i) {
+  const sl = slots[i];
+  if (sl.gid) for (const o of slots) if (o && o !== sl && o.gid === sl.gid) o.gid = 0; // the partner carries on alone
+  let ci = 0;
+  for (let c = 1; c < 4; c++) if (lv.cols[c].length < lv.cols[ci].length) ci = c;
+  lv.cols[ci].unshift({ id: tileId++, color: sl.color, total: sl.total - sl.sent, gid: 0, lock: null, col: ci, ry: -1 });
+  const p = slotPos(i);
+  fx.push({ kind: 'pop', x: p.x + SLOT.s / 2, y: p.y + SLOT.s / 2, color: sl.color, t: 0, life: 0.45 });
+  slots[i] = null;
+  pay('home'); showToast('Sent home. Its ants already out finish their trips.');
+}
+function doDigUp(t) {
+  // pull the tile (and anything tied to it) to the front of its column
+  const members = groupOf(t).map(m => ({ m, i: lv.cols[m.col].indexOf(m) })).sort((a, b) => b.i - a.i);
+  for (const { m } of members) { const col = lv.cols[m.col]; col.splice(col.indexOf(m), 1); col.unshift(m); }
+  for (const { m } of members) fx.push({ kind: 'pop', x: tilePos(m).x + TRAY.s / 2, y: TRAY.y + TRAY.s / 2, color: m.color, t: 0, life: 0.45 });
+  pay('dig');
+}
+function doMasterKey(t) {
+  t.opening = 0.001;
+  for (const [cell, k] of lv.keys) if (k === t.lock) lv.keys.delete(cell);
+  pay('key'); showToast('Lock opened.');
+}
 let coins = 60, earned = 0, toast = null;
 try { const c = localStorage.getItem('crumbcrew.coins'); if (c !== null) coins = parseInt(c, 10) || 0; } catch (e) { }
 function saveCoins() { try { localStorage.setItem('crumbcrew.coins', String(coins)); } catch (e) { } }
@@ -438,7 +481,8 @@ function setKid(on) {
   startLevel(savedLevel());
 }
 function newGate() {
-  const a = 12 + Math.floor(Math.random() * 38), b = 13 + Math.floor(Math.random() * 37);
+  // multiplication a kid won't guess: two digits times one digit
+  const a = 12 + Math.floor(Math.random() * 28), b = 6 + Math.floor(Math.random() * 4);
   gate = { a, b, input: '', wrong: 0 };
 }
 try { speed = localStorage.getItem('crumbcrew.speed') === '2' ? 2 : 1; } catch (e) { }
@@ -451,7 +495,7 @@ function startLevel(L, replay) {
   if (!replaying) { try { localStorage.setItem(levelKey(), String(L)); } catch (e) { } }
   lv = buildLevel(L);
   slots = new Array(SLOT.n).fill(null);
-  ants = []; claimed = new Set(); state = 'play'; extraOpen = kid;
+  ants = []; claimed = new Set(); state = 'play'; extraOpen = kid; armed = null; usedPU = {};
   stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = []; autoFast = false; introT = 0;
   planTeaching();
   const ct0 = colTargets(); for (let c = 0; c < 4; c++) colX[c] = ct0[c];
@@ -783,7 +827,7 @@ function update(dt) {
     const free = freeSlots();
     for (const col of lv.cols) for (const t of col) if (accessible(t) && groupOf(t).length <= free) { stuck = false; break; }
   }
-  stuckT = stuck ? stuckT + dt : 0;
+  stuckT = stuck && !armed ? stuckT + dt : 0;
   if (stuckT > 0.9) {
     if (kid) { rescue(); stuckT = 0; } else state = 'lose';
   }
@@ -1048,7 +1092,17 @@ function drawSlots() {
     }
     if (waiting) drawChain(0, -2, UI.ink);
     ctx.restore();
+    if (armed === 'home' && s.sent < s.total && !s.leave && s.anim >= 1) {
+      targetRing(x, y, SLOT.s);
+      button(x, y, SLOT.s, SLOT.s, () => doSendHome(i));
+    }
   }
+}
+
+function targetRing(x, y, sz) {
+  const k = reduceMotion ? 0 : Math.sin(performance.now() / 200) * 2;
+  ctx.strokeStyle = UI.amber; ctx.lineWidth = 3;
+  rrect(x - 4 - k, y - 4 - k, sz + 8 + 2 * k, sz + 4 + 2 * k, sz * 0.24); ctx.stroke();
 }
 
 // A small chain: "done, waiting on its linked partner".
@@ -1108,14 +1162,17 @@ function drawTray() {
         drawPadlock(0, -4, TRAY.s * 0.85, t.lock, op);
         ctx.restore();
         if (r > 0) { ctx.fillStyle = 'rgba(31,20,13,.45)'; rrect(x, y, TRAY.s, TRAY.s, TRAY.s * 0.2); ctx.fill(); }
-        if (state === 'play' && !op) button(x, y, TRAY.s, TRAY.s, () => { shake(t); keyHint = { key: t.lock, x: x + TRAY.s / 2, y: y + TRAY.s / 2, t: 0 }; });
+        if (armed === 'key' && !op) { targetRing(x, y, TRAY.s); button(x, y, TRAY.s, TRAY.s, () => doMasterKey(t)); }
+        else if (state === 'play' && !op && !armed) button(x, y, TRAY.s, TRAY.s, () => { shake(t); keyHint = { key: t.lock, x: x + TRAY.s / 2, y: y + TRAY.s / 2, t: 0 }; });
         continue;
       }
       const bob = acc && state === 'play' && !reduceMotion ? Math.sin(now * 3 + t.col) * 1.2 : 0;
       drawTileFace(x, y + bob, TRAY.s, t.color, String(t.total), 1);
       // Front-row tiles stay bright even when tied to a buried partner; the tie shows why.
       if (!acc && r > 0) { ctx.fillStyle = 'rgba(31,20,13,.52)'; rrect(x, y, TRAY.s, TRAY.s, TRAY.s * 0.2); ctx.fill(); }
-      if (acc && state === 'play') button(x, y, TRAY.s, TRAY.s, () => takeTile(t));
+      if (armed === 'dig') { if (r > 0) { targetRing(x, y, TRAY.s); button(x, y, TRAY.s, TRAY.s, () => doDigUp(t)); } }
+      else if (armed) { /* other power-ups target other things */ }
+      else if (acc && state === 'play') button(x, y, TRAY.s, TRAY.s, () => takeTile(t));
       else if (state === 'play') button(x, y, TRAY.s, TRAY.s, () => groupOf(t).forEach(shake));
     }
   }
@@ -1128,38 +1185,71 @@ function drawTray() {
   ctx.fillRect(0, BAR.y - 48, VW, 48);
 }
 
+function drawPowerIcon(id, cx, cy) {
+  ctx.save();
+  ctx.strokeStyle = UI.amber; ctx.fillStyle = UI.amber; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (id === 'extra') {
+    ctx.setLineDash([4, 3]); rrect(cx - 12, cy - 12, 24, 24, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.beginPath(); ctx.moveTo(cx - 6, cy); ctx.lineTo(cx + 6, cy); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx, cy + 6); ctx.stroke();
+  } else if (id === 'home') {
+    // arrow curling back down into the tray
+    ctx.beginPath(); ctx.arc(cx, cy - 1, 9, Math.PI * 1.1, Math.PI * 0.15); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + 4, cy + 7); ctx.lineTo(cx + 10, cy + 4); ctx.lineTo(cx + 11, cy + 11); ctx.closePath(); ctx.fill();
+    rrect(cx - 12, cy + 9, 12, 5, 2); ctx.fill();
+  } else if (id === 'dig') {
+    // a little shovel
+    ctx.beginPath(); ctx.moveTo(cx - 9, cy + 9); ctx.lineTo(cx + 5, cy - 5); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(cx + 2, cy - 9); ctx.lineTo(cx + 9, cy - 2); ctx.lineTo(cx + 13, cy - 11); ctx.lineTo(cx + 11, cy - 13); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(cx - 12, cy + 6); ctx.lineTo(cx - 6, cy + 12); ctx.stroke();
+  } else if (id === 'key') {
+    ctx.restore(); drawKey(cx, cy, 24, 'gold'); return;
+  }
+  ctx.restore();
+}
+
 function drawPowerBar() {
   // the bar runs to the bottom edge of the screen
   ctx.fillStyle = UI.soilDeep;
   ctx.fillRect(-ox / scale, BAR.y, cv.width / dpr / scale, VH - BAR.y + oy / scale + 4);
   ctx.fillStyle = UI.loam;
   ctx.fillRect(-ox / scale, BAR.y, cv.width / dpr / scale, 2);
-  if (kid) return; // Owen's extra slot is always free and open
-  const w = 176, h = 54, x = (VW - w) / 2, y = BAR.y + 12;
-  const used = extraOpen, afford = coins >= EXTRA_PRICE;
+  if (kid) return; // Owen's extra slot is free and open; no shop in kid mode
+  const n = POWERS.length, gap = 8, w = (VW - 24 - gap * (n - 1)) / n, h = 60, y = BAR.y + 9;
+  POWERS.forEach((p, k) => {
+    const x = 12 + k * (w + gap);
+    const used = powerUsed(p.id), afford = coins >= p.price, on = armed === p.id;
+    ctx.save();
+    ctx.globalAlpha = used ? 0.45 : afford ? 1 : 0.55;
+    ctx.fillStyle = UI.soilDeep; rrect(x, y + 4, w, h, 16); ctx.fill();
+    ctx.fillStyle = on ? UI.loamHi : UI.loam; rrect(x, y, w, h, 16); ctx.fill();
+    if (on) { ctx.strokeStyle = UI.amber; ctx.lineWidth = 3; rrect(x + 1.5, y + 1.5, w - 3, h - 3, 15); ctx.stroke(); }
+    drawPowerIcon(p.id, x + w / 2, y + 17);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = UI.bone; ctx.font = `600 11px ${TEXT}`;
+    ctx.fillText(p.name, x + w / 2, y + 37, w - 8);
+    if (used) { ctx.fillStyle = UI.boneDim; ctx.fillText('Used', x + w / 2, y + 51); }
+    else {
+      ctx.font = `13px ${DISPLAY}`;
+      const tw = ctx.measureText(String(p.price)).width;
+      drawCoin(x + w / 2 - tw / 2 - 5, y + 51, 5);
+      ctx.fillStyle = UI.amber; ctx.fillText(String(p.price), x + w / 2 + 5, y + 51.5);
+    }
+    ctx.restore();
+    if (state === 'play' && !used) button(x, y, w, h, () => armPower(p.id));
+  });
+}
+
+function drawArmedHint() {
+  if (!armed || state !== 'play') return;
+  const p = POWERS.find(x => x.id === armed);
   ctx.save();
-  ctx.globalAlpha = used ? 0.55 : afford ? 1 : 0.6;
-  ctx.fillStyle = UI.soilDeep; rrect(x, y + 4, w, h, 18); ctx.fill();
-  ctx.fillStyle = UI.loam; rrect(x, y, w, h, 18); ctx.fill();
-  ctx.strokeStyle = used ? UI.loamHi : UI.amber; ctx.lineWidth = 2; rrect(x + 1, y + 1, w - 2, h - 2, 17); ctx.stroke();
-  // icon: a slot with a plus
-  ctx.setLineDash([4, 3]); ctx.strokeStyle = UI.amber; ctx.lineWidth = 2;
-  rrect(x + 12, y + 11, 32, 32, 9); ctx.stroke(); ctx.setLineDash([]);
-  numText(used ? '✓' : '+', x + 28, y + 27, 20, UI.amber);
-  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillStyle = UI.bone; ctx.font = `17px ${DISPLAY}`;
-  ctx.fillText(used ? 'Slot added' : 'Extra slot', x + 54, y + 19);
-  if (!used) {
-    drawCoin(x + 60, y + 38, 6);
-    ctx.fillStyle = UI.amber; ctx.font = `15px ${DISPLAY}`;
-    ctx.fillText(String(EXTRA_PRICE), x + 70, y + 39);
-  } else {
-    ctx.fillStyle = UI.boneDim; ctx.font = `600 12px ${TEXT}`;
-    ctx.fillText('for this level', x + 54, y + 38);
-  }
+  ctx.font = `600 13px ${TEXT}`;
+  const text = p.hint + ' Tap the power-up again to cancel.';
+  const lines = wrapText(text, 300), w = Math.min(VW - 24, Math.max(...lines.map(l => ctx.measureText(l).width)) + 28), h = 14 + lines.length * 17;
+  ctx.fillStyle = UI.amber; rrect((VW - w) / 2, 84, w, h, 14); ctx.fill();
+  ctx.fillStyle = UI.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  lines.forEach((l, i) => ctx.fillText(l, VW / 2, 84 + 15 + i * 17));
   ctx.restore();
-  ctx.textAlign = 'center';
-  if (!used && state === 'play') button(x, y, w, h, buyExtra);
 }
 
 function chip(x, y, w, h, active) {
@@ -1221,7 +1311,8 @@ function drawHeader() {
     }
     ctx.fill();
   } else chip(ox0, top, ow, h, false);
-  numText('Owen', ox0 + ow / 2, top + h / 2 + 1, 16, UI.bone);
+  numText('Kid', ox0 + ow / 2, top + 15, 14, UI.bone);
+  numText('mode', ox0 + ow / 2, top + 31, 14, UI.bone);
   button(ox0, top, ow, h, () => { if (kid) newGate(); else setKid(true); });
 
   // sound + haptics (tap to mute, hold for the check screen)
@@ -1352,7 +1443,7 @@ function drawCoach() {
 }
 
 function drawToast() {
-  if (!toast) return;
+  if (!toast || armed) return;
   const a = Math.min(1, toast.t / 0.15, (1.9 - toast.t) / 0.3);
   ctx.save();
   ctx.globalAlpha = Math.max(0, a);
@@ -1434,7 +1525,7 @@ function drawOverlay() {
   const title = win ? (kid ? 'Great job, Owen!' : 'Picture hauled') : (kid ? 'Oops, stuck!' : 'Colony jammed');
   const body = win && replaying ? `${lv.title} is all hauled away. Replays don't earn coins.` : win ? (earned ? `${lv.title} is all hauled away. You earned ${earned} coins and have ${coins}.` : `${lv.title} is all hauled away.`) : (kid ? 'Let\'s try that one again.' : 'Every slot is waiting on a color no crew can reach yet.' + (!extraOpen && coins < EXTRA_PRICE ? ` The extra slot costs ${EXTRA_PRICE} coins and you have ${coins}.` : ''));
   const fullBody = win && libHint ? body + ' Beaten levels go to your Library: tap the level title to open it.' : body;
-  const nBtn = win ? (replaying ? 2 : 1) : (!extraOpen && coins >= EXTRA_PRICE ? 2 : 1);
+  const nBtn = win ? (replaying ? 2 : 1) : 1 + (!extraOpen && coins >= EXTRA_PRICE ? 1 : 0) + (!kid && !usedPU.home && coins >= 25 ? 1 : 0);
   const w = 312, x = (VW - w) / 2;
   ctx.font = `500 15px ${TEXT}`;
   const lines = wrapText(fullBody, w - 56);
@@ -1466,6 +1557,7 @@ function drawOverlay() {
   } else if (win) big('Next level', '#5dbb4c', () => startLevel(level + 1));
   else {
     if (!extraOpen && coins >= EXTRA_PRICE) big(`Buy extra slot for ${EXTRA_PRICE}`, UI.amber, () => { if (buyExtra()) { state = 'play'; stuckT = 0; } }, true);
+    if (!kid && !usedPU.home && coins >= 25) big('Send a tile home for 25', UI.amber, () => { state = 'play'; stuckT = 0; armPower('home'); }, true);
     big('Try again', '#2f6fd0', () => startLevel(level, replaying));
   }
 }
@@ -1475,7 +1567,7 @@ function drawGate() {
   buttons = []; // the gate captures every tap
   ctx.fillStyle = 'rgba(20,12,8,.8)';
   ctx.fillRect(0, 0, VW, VH);
-  const w = 320, h = 520, x = (VW - w) / 2, y = 140;
+  const w = 320, h = 530, x = (VW - w) / 2, y = 120;
   panel(x, y, w, h);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillStyle = UI.bone;
@@ -1483,10 +1575,10 @@ function drawGate() {
   ctx.fillText('Grown-ups only', VW / 2, y + 34);
   ctx.font = `500 13px ${TEXT}`;
   ctx.fillStyle = gate.wrong ? '#ff8a8a' : UI.boneDim;
-  ctx.fillText(gate.wrong ? 'Not quite. Here is a new one.' : 'Solve this to turn off kid mode.', VW / 2, y + 60);
+  ctx.fillText(gate.wrong ? 'Not quite. Here is a new one.' : 'Solve this to turn kid mode off.', VW / 2, y + 60);
   ctx.fillStyle = UI.bone;
   ctx.font = `38px ${DISPLAY}`;
-  ctx.fillText(`${gate.a} + ${gate.b} = ?`, VW / 2, y + 104);
+  ctx.fillText(`${gate.a} × ${gate.b} = ?`, VW / 2, y + 104);
   // answer field
   ctx.fillStyle = UI.chamber; rrect(x + 70, y + 132, w - 140, 48, 12); ctx.fill();
   ctx.fillStyle = UI.amber;
@@ -1497,28 +1589,29 @@ function drawGate() {
   const kw = 76, kh = 52, gx = (VW - (kw * 3 + 12 * 2)) / 2, gy = y + 196;
   keys.forEach((k, i) => {
     const kx = gx + (i % 3) * (kw + 12), ky = gy + Math.floor(i / 3) * (kh + 10);
-    const col = k === 'OK' ? '#5dbb4c' : k === 'C' ? '#e5484d' : UI.loamHi;
+    const col = k === 'OK' ? '#2f6fd0' : k === 'C' ? '#e5484d' : UI.loamHi;
     ctx.fillStyle = shade(col, -0.3); rrect(kx, ky + 4, kw, kh, 12); ctx.fill();
     ctx.fillStyle = col; rrect(kx, ky, kw, kh, 12); ctx.fill();
     numText(k, kx + kw / 2, ky + kh / 2, 22);
     button(kx, ky, kw, kh, () => {
       if (k === 'C') gate.input = '';
       else if (k === 'OK') {
-        if (parseInt(gate.input, 10) === gate.a + gate.b) { gate = null; setKid(false); }
+        if (parseInt(gate.input, 10) === gate.a * gate.b) { gate = null; setKid(false); }
         else { const n = gate.wrong + 1; newGate(); gate.wrong = n; }
       } else if (gate.input.length < 3) gate.input += k;
     });
   });
-  // cancel keeps kid mode on
-  const cy = gy + 4 * (kh + 10) + 4;
-  ctx.font = `600 15px ${TEXT}`;
-  ctx.fillStyle = UI.boneDim;
-  ctx.fillText('Cancel', VW / 2, cy + 14);
-  button(VW / 2 - 70, cy - 7, 140, 44, () => { gate = null; });
+  // the biggest, greenest thing on the screen goes back to the game, so kids tap it
+  const cy = gy + 4 * (kh + 10) + 4, cw = kw * 3 + 24;
+  ctx.fillStyle = shade('#5dbb4c', -0.35); rrect(gx, cy + 5, cw, 64, 18); ctx.fill();
+  ctx.fillStyle = '#5dbb4c'; rrect(gx, cy, cw, 64, 18); ctx.fill();
+  numText('Keep playing', VW / 2, cy + 31, 26);
+  button(gx, cy, cw, 64, () => { gate = null; });
 }
 
 function render() {
   buttons = [];
+  if (armed) button(-2000, -2000, 5000, 5000, () => { armed = null; });
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
   // soil, darkening with depth, edge to edge
@@ -1541,6 +1634,7 @@ function render() {
   drawIntro();
   drawKeyHint();
   drawTutorial();
+  drawArmedHint();
   drawToast();
   drawOverlay();
   drawUpdateButton();
@@ -1690,4 +1784,4 @@ startLevel(level);
 requestAnimationFrame(frame);
 
 // test hook
-window.__cc = { get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
+window.__cc = { armPower, doSendHome, doDigUp, doMasterKey, get armed() { return armed; }, get coins() { return coins; }, get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };

@@ -4,7 +4,7 @@ A little ant-hauling puzzle. Tap a numbered tile to send a crew of that color ou
 
 - Linked tiles go together and need that many free slots.
 - Padlocked tiles open when an ant carries off the block with the matching key.
-- You always get 5 slots. The 6th is a power-up that costs 30 coins per level; win levels to earn coins (10 Normal, 20 Hard, 35 Super hard).
+- You always get 5 slots. Power-ups in the bottom bar (once per level each, paid with coins from wins): Extra slot 30, Send home 25, Dig up 35, Master key 40. Coins: 10 Normal, 20 Hard, 35 Super hard.
 - Once every tile has left the tray, the game switches to 2x speed for the rest of the level.
 - Tap the level title to open the Library: every level you have beaten in that mode, ready to replay. Replays keep your progress and earn no coins.
 - **Owen** button: kid mode with its own 60 holiday, space, pup, snow and garden pictures, smaller tiles, no locks, and no lose screen (stuck crews walk back to the tray). Turning it off takes a two-digit addition problem.
