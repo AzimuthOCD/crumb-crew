@@ -1,5 +1,5 @@
 'use strict';
-// Crumb Crew: send ant crews to haul a pixel picture away, one color at a time.
+// PLAY ANTS!: send ant crews to haul a pixel picture away, one color at a time.
 
 const cv = document.getElementById('c');
 const ctx = cv.getContext('2d');

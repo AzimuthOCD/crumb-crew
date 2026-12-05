@@ -1,5 +1,5 @@
 'use strict';
-// Level designs for Crumb Crew. Each design is a character grid plus palettes.
+// Level designs for PLAY ANTS!. Each design is a character grid plus palettes.
 // '.' cells are filled by the level's background. Designs x palettes x backgrounds = 200 levels.
 
 (function () {
