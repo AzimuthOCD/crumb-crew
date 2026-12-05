@@ -6,6 +6,7 @@ A little ant-hauling puzzle. Tap a numbered tile to send a crew of that color ou
 - Padlocked tiles open when an ant carries off the block with the matching key.
 - You always get 5 slots. The 6th is a power-up that costs 30 coins per level; win levels to earn coins (10 Normal, 20 Hard, 35 Super hard).
 - Once every tile has left the tray, the game switches to 2x speed for the rest of the level.
+- Tap the level title to open the Library: every level you have beaten in that mode, ready to replay. Replays keep your progress and earn no coins.
 - **Owen** button: kid mode with its own 60 holiday, space, pup, snow and garden pictures, smaller tiles, no locks, and no lose screen (stuck crews walk back to the tray). Turning it off takes a two-digit addition problem.
 
 200 levels: Glocks, the Stealth Arms Platypus, an agent platypus, VMI, range gear, mental health, and azimuth/compass designs, each in several color and background variants. Designs live in `levels.js`.

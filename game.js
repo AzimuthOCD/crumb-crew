@@ -407,9 +407,12 @@ function newGate() {
 }
 try { speed = localStorage.getItem('crumbcrew.speed') === '2' ? 2 : 1; } catch (e) { }
 
-function startLevel(L) {
+let replaying = false, libraryOpen = false;
+// Replays come from the Library: they never move your saved progress or pay coins.
+function startLevel(L, replay) {
   level = L;
-  try { localStorage.setItem(levelKey(), String(L)); } catch (e) { }
+  replaying = !!replay;
+  if (!replaying) { try { localStorage.setItem(levelKey(), String(L)); } catch (e) { } }
   lv = buildLevel(L);
   slots = new Array(SLOT.n).fill(null);
   ants = []; claimed = new Set(); state = 'play'; extraOpen = kid;
@@ -613,7 +616,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function update(dt) {
   introT += dt;
   if (toast && (toast.t += dt) > 2.6) toast = null;
-  if (gate) return;
+  if (gate || libraryOpen) return;
   const gdt = dt * curSpeed();
   for (const f of fx) f.t += dt;
   fx = fx.filter(f => f.t < f.life);
@@ -699,7 +702,7 @@ function update(dt) {
     winT += dt;
     if (winT > 0.5) {
       state = 'win';
-      earned = kid ? 0 : WIN_COINS[lv.tier || 0];
+      earned = kid || replaying ? 0 : WIN_COINS[lv.tier || 0];
       if (earned) { coins += earned; saveCoins(); }
       for (let i = 0; i < 120; i++) confetti.push({
         x: VW / 2 + (Math.random() - 0.5) * 120, y: 300, vx: (Math.random() - 0.5) * 520, vy: -250 - Math.random() * 450,
@@ -1058,7 +1061,15 @@ function drawHeader() {
   ctx.textBaseline = 'middle';
   ctx.font = `24px ${DISPLAY}`;
   ctx.fillStyle = UI.bone;
-  ctx.fillText(`Level ${level % total + 1}`, VW / 2, 24);
+  const titleText = replaying ? `Replay level ${level % total + 1}` : `Level ${level % total + 1}`;
+  ctx.font = `${replaying ? 20 : 24}px ${DISPLAY}`;
+  const tw = Math.min(150, ctx.measureText(titleText).width);
+  ctx.fillText(titleText, VW / 2 - 7, 24, 150);
+  // chevron: the title opens the Library
+  const cx = VW / 2 - 7 + tw / 2 + 10;
+  ctx.strokeStyle = UI.boneDim; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); ctx.moveTo(cx - 4, 22); ctx.lineTo(cx, 26); ctx.lineTo(cx + 4, 22); ctx.stroke();
+  button(122, 6, 156, 48, openLibrary);
   if (lv.tier > 0) {
     ctx.font = `13px ${DISPLAY}`;
     const label = lv.tierName, pw = ctx.measureText(label).width + 18;
@@ -1079,7 +1090,7 @@ function drawHeader() {
   ctx.beginPath(); ctx.arc(34, 30, 10, -Math.PI * 0.2, Math.PI * 1.45); ctx.stroke();
   ctx.fillStyle = UI.bone;
   ctx.beginPath(); ctx.moveTo(43, 18); ctx.lineTo(45, 29); ctx.lineTo(35, 25); ctx.closePath(); ctx.fill();
-  button(12, top, 44, h, () => startLevel(level));
+  button(12, top, 44, h, () => startLevel(level, replaying));
 
   // Owen (kid mode)
   const ox0 = 62, ow = 56;
@@ -1227,8 +1238,8 @@ function drawOverlay() {
   ctx.fillRect(-ox / scale, -oy / scale, cv.width / dpr / scale, cv.height / dpr / scale);
   const win = state === 'win';
   const title = win ? (kid ? 'Great job, Owen!' : 'Picture hauled') : (kid ? 'Oops, stuck!' : 'Colony jammed');
-  const body = win ? (earned ? `${lv.title} is all hauled away. You earned ${earned} coins and have ${coins}.` : `${lv.title} is all hauled away.`) : (kid ? 'Let\'s try that one again.' : 'Every slot is waiting on a color no crew can reach yet.' + (!extraOpen && coins < EXTRA_PRICE ? ` The extra slot costs ${EXTRA_PRICE} coins and you have ${coins}.` : ''));
-  const nBtn = win ? 1 : (!extraOpen && coins >= EXTRA_PRICE ? 2 : 1);
+  const body = win && replaying ? `${lv.title} is all hauled away. Replays don't earn coins.` : win ? (earned ? `${lv.title} is all hauled away. You earned ${earned} coins and have ${coins}.` : `${lv.title} is all hauled away.`) : (kid ? 'Let\'s try that one again.' : 'Every slot is waiting on a color no crew can reach yet.' + (!extraOpen && coins < EXTRA_PRICE ? ` The extra slot costs ${EXTRA_PRICE} coins and you have ${coins}.` : ''));
+  const nBtn = win ? (replaying ? 2 : 1) : (!extraOpen && coins >= EXTRA_PRICE ? 2 : 1);
   const w = 312, x = (VW - w) / 2;
   ctx.font = `500 15px ${TEXT}`;
   const lines = wrapText(body, w - 56);
@@ -1253,10 +1264,14 @@ function drawOverlay() {
     button(bx, by, bw, 52, fn);
     by += 64;
   };
-  if (win) big('Next level', '#5dbb4c', () => startLevel(level + 1));
+  if (win && replaying) {
+    const cur = savedLevel();
+    big(`Back to level ${cur % window.CC_LEVELS.count(kid ? 'kid' : 'adult') + 1}`, '#5dbb4c', () => startLevel(cur));
+    big('Open library', '#2f6fd0', openLibrary);
+  } else if (win) big('Next level', '#5dbb4c', () => startLevel(level + 1));
   else {
     if (!extraOpen && coins >= EXTRA_PRICE) big(`Buy extra slot for ${EXTRA_PRICE}`, UI.amber, () => { if (buyExtra()) { state = 'play'; stuckT = 0; } }, true);
-    big('Try again', '#2f6fd0', () => startLevel(level));
+    big('Try again', '#2f6fd0', () => startLevel(level, replaying));
   }
 }
 
@@ -1332,6 +1347,55 @@ function render() {
   drawOverlay();
   drawUpdateButton();
   drawGate();
+}
+
+// ---------- library: browse and replay past levels ----------
+function openLibrary() {
+  if (document.getElementById('library')) return;
+  libraryOpen = true;
+  const set = kid ? 'kid' : 'adult';
+  const total = window.CC_LEVELS.count(set);
+  const cur = savedLevel();
+  const d = document.createElement('div');
+  d.id = 'library';
+  d.style.cssText = 'position:fixed;inset:0;z-index:8;background:rgba(15,9,6,.92);display:flex;flex-direction:column;align-items:center;font:15px system-ui,-apple-system,sans-serif;color:#f2dcc2;padding-top:env(safe-area-inset-top)';
+  d.innerHTML = `
+    <div style="width:min(420px,100%);box-sizing:border-box;padding:14px 16px 8px;display:flex;align-items:center;gap:12px">
+      <div style="flex:1">
+        <div style="font:28px 'Lilita One',system-ui">${kid ? "Owen's library" : 'Library'}</div>
+        <div style="color:rgba(242,220,194,.6);font-size:13px;margin-top:2px">${cur === 0 ? 'Beat a level and it shows up here.' : `Tap a picture to replay it. You've beaten ${Math.min(cur, total)} of ${total}.`}</div>
+      </div>
+      <button id="libClose" style="border:0;border-radius:14px;background:#4a3122;color:#f2dcc2;font:600 15px system-ui;padding:12px 16px;min-height:44px">Close</button>
+    </div>
+    <div style="flex:1;min-height:0;width:100%;overflow-y:auto;-webkit-overflow-scrolling:touch">
+      <div id="libGrid" style="width:min(420px,100%);margin:0 auto;box-sizing:border-box;padding:6px 16px calc(24px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:max-content;gap:12px"></div>
+    </div>`;
+  document.body.appendChild(d);
+  const close = () => { d.remove(); libraryOpen = false; };
+  d.querySelector('#libClose').onclick = close;
+  const grid = d.querySelector('#libGrid');
+  const tierCol = ['#5f402d', '#ffb547', '#ff5a4e'];
+  // newest first: the level you're on, then everything you've beaten
+  for (let L = Math.min(cur, total - 1); L >= 0; L--) {
+    const isCur = L === cur;
+    const df = kid ? { tier: 0, name: '' } : window.CC_LEVELS.difficulty(L);
+    const pic = window.CC_LEVELS.makeLevel(L, mulberry32(L * 7919 + 13 + (kid ? 777777 : 0)), set);
+    const card = document.createElement('button');
+    card.style.cssText = `min-width:0;border:2px solid ${isCur ? '#f2dcc2' : tierCol[df.tier]};border-radius:16px;background:#2a1b13;padding:8px 8px 10px;color:#f2dcc2;text-align:center;font:inherit;cursor:pointer;min-height:44px`;
+    const c = document.createElement('canvas');
+    const k = Math.max(2, Math.floor(84 / Math.max(pic.W, pic.H)));
+    c.width = pic.W * k; c.height = pic.H * k;
+    c.style.cssText = 'width:100%;aspect-ratio:1/1;object-fit:contain;image-rendering:pixelated;display:block;border-radius:8px;background:#26180f';
+    const x = c.getContext('2d');
+    pic.g.forEach((h, j) => { if (h) { x.fillStyle = h; x.fillRect((j % pic.W) * k, Math.floor(j / pic.W) * k, k, k); } });
+    const tag = isCur ? 'Current' : df.tier ? df.name : '';
+    card.innerHTML = `<div style="font:17px 'Lilita One',system-ui;margin-top:7px">Level ${L + 1}</div>
+      <div style="font-size:11px;color:rgba(242,220,194,.6);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${pic.title}</div>
+      ${tag ? `<div style="display:inline-block;margin-top:5px;padding:1px 8px;border-radius:9px;font:12px 'Lilita One',system-ui;background:${isCur ? '#f2dcc2' : tierCol[df.tier]};color:${isCur || df.tier === 1 ? '#22140c' : '#fff'}">${tag}</div>` : ''}`;
+    card.prepend(c);
+    card.onclick = () => { close(); startLevel(L, !isCur); };
+    grid.appendChild(card);
+  }
 }
 
 // ---------- sound & haptics check (long-press the speaker button) ----------
@@ -1427,4 +1491,4 @@ startLevel(level);
 requestAnimationFrame(frame);
 
 // test hook
-window.__cc = { canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
+window.__cc = { openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
