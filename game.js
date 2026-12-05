@@ -527,8 +527,8 @@ function setKid(on) {
   startLevel(savedLevel());
 }
 function newGate() {
-  // multiplication a kid won't guess: two digits times one digit
-  const a = 12 + Math.floor(Math.random() * 28), b = 6 + Math.floor(Math.random() * 4);
+  // simple two-digit addition
+  const a = 12 + Math.floor(Math.random() * 38), b = 13 + Math.floor(Math.random() * 37);
   gate = { a, b, input: '', wrong: 0 };
 }
 try { speed = localStorage.getItem('crumbcrew.speed') === '2' ? 2 : 1; } catch (e) { }
@@ -1656,7 +1656,7 @@ function drawGate() {
   ctx.fillText('Or hold Kid mode with two fingers for 3 seconds.', VW / 2, y + 78);
   ctx.fillStyle = UI.bone;
   ctx.font = `38px ${DISPLAY}`;
-  ctx.fillText(`${gate.a} × ${gate.b} = ?`, VW / 2, y + 104);
+  ctx.fillText(`${gate.a} + ${gate.b} = ?`, VW / 2, y + 104);
   // answer field
   ctx.fillStyle = UI.chamber; rrect(x + 70, y + 132, w - 140, 48, 12); ctx.fill();
   ctx.fillStyle = UI.amber;
@@ -1674,7 +1674,7 @@ function drawGate() {
     button(kx, ky, kw, kh, () => {
       if (k === 'C') gate.input = '';
       else if (k === 'OK') {
-        if (parseInt(gate.input, 10) === gate.a * gate.b) { gate = null; setKid(false); }
+        if (parseInt(gate.input, 10) === gate.a + gate.b) { gate = null; setKid(false); }
         else { const n = gate.wrong + 1; newGate(); gate.wrong = n; }
       } else if (gate.input.length < 3) gate.input += k;
     });
@@ -1867,7 +1867,7 @@ window.addEventListener('keydown', e => {
   if (gate) {
     if (/^[0-9]$/.test(k) && gate.input.length < 3) gate.input += k;
     else if (k === 'Backspace' || k === 'c' || k === 'C') gate.input = '';
-    else if (k === 'Enter') { if (parseInt(gate.input, 10) === gate.a * gate.b) { gate = null; setKid(false); } else { const n = gate.wrong + 1; newGate(); gate.wrong = n; announce('Not quite. Here is a new one.'); } }
+    else if (k === 'Enter') { if (parseInt(gate.input, 10) === gate.a + gate.b) { gate = null; setKid(false); } else { const n = gate.wrong + 1; newGate(); gate.wrong = n; announce('Not quite. Here is a new one.'); } }
     else if (k === 'Escape') gate = null;
     else return;
     e.preventDefault(); return;
