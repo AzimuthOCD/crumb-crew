@@ -536,7 +536,47 @@ try { speed = localStorage.getItem('crumbcrew.speed') === '2' ? 2 : 1; } catch (
 
 let replaying = false, libraryOpen = false;
 // Replays come from the Library: they never move your saved progress or pay coins.
-let attempt = 1, saveT = 0;
+let attempt = 1, saveT = 0, winInfo = null;
+// ---------- stars (your levels) and stickers (Owen's) ----------
+function loadJSON(k, d) { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch (e) { return d; } }
+function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+let starMap = loadJSON('crumbcrew.stars', {});
+let stickers = new Set(loadJSON('crumbcrew.stickers', []));
+const PERFECT_BONUS = 15;
+function scoreWin() {
+  winInfo = null;
+  if (lv.customId) return;
+  if (!kid) {
+    const usedAny = extraOpen || Object.keys(usedPU).length > 0, firstTry = attempt === 1;
+    const n = 1 + (usedAny ? 0 : 1) + (firstTry ? 1 : 0);
+    const prev = starMap[level] || 0;
+    if (n > prev) { starMap[level] = n; saveJSON('crumbcrew.stars', starMap); }
+    const bonus = n === 3 && prev < 3 ? PERFECT_BONUS : 0;
+    if (bonus) { coins += bonus; saveCoins(); }
+    winInfo = { stars: n, prev, bonus, usedAny, firstTry };
+  } else {
+    const isNew = !stickers.has(lv.title);
+    stickers.add(lv.title); saveJSON('crumbcrew.stickers', [...stickers]);
+    const pic = window.CC_LEVELS.makeLevel(level, mulberry32(level * 7919 + 13 + 777777), 'kid');
+    winInfo = { sticker: pic, isNew };
+  }
+}
+function drawStar(cx, cy, r, filled) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+  ctx.closePath();
+  if (filled) { ctx.fillStyle = UI.amber; ctx.fill(); ctx.strokeStyle = '#b8741a'; ctx.lineWidth = 2; ctx.stroke(); }
+  else { ctx.fillStyle = 'rgba(23,14,9,.6)'; ctx.fill(); ctx.strokeStyle = UI.loamHi; ctx.lineWidth = 2; ctx.stroke(); }
+}
+// a picture drawn as a sticker: white die-cut border, slight tilt
+function drawSticker(pic, cx, cy, size, tilt) {
+  const k = size / Math.max(pic.W, pic.H), w = pic.W * k, h = pic.H * k;
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(tilt);
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; rrect(-w / 2 - 6, -h / 2 - 3, w + 12, h + 12, 12); ctx.fill();
+  ctx.fillStyle = '#fff'; rrect(-w / 2 - 7, -h / 2 - 7, w + 14, h + 14, 12); ctx.fill();
+  for (let i = 0; i < pic.g.length; i++) { const c = pic.g[i]; if (!c) continue; ctx.fillStyle = c; ctx.fillRect(-w / 2 + (i % pic.W) * k, -h / 2 + Math.floor(i / pic.W) * k, k + 0.5, k + 0.5); }
+  ctx.restore();
+}
 function startLevel(L, replay, retry) {
   attempt = retry && L === level ? attempt + 1 : 1;
   level = L;
@@ -908,6 +948,7 @@ function update(dt) {
     winT += dt;
     if (winT > 0.5) {
       state = 'win';
+      scoreWin();
       try { localStorage.removeItem(saveKey()); } catch (e) { }
       earned = kid || replaying ? 0 : WIN_COINS[lv.tier || 0];
       libHint = !replaying && !seen.has('library');
@@ -1657,18 +1698,30 @@ function drawOverlay() {
   const w = 312, x = (VW - w) / 2;
   ctx.font = `500 15px ${TEXT}`;
   const lines = wrapText(fullBody, w - 56);
-  const h = 84 + lines.length * 21 + 18 + nBtn * 64;
-  const y = 236;
+  // extra room on a win: three stars, or Owen's new sticker
+  const head = win && winInfo ? (winInfo.sticker ? 150 : 52) : 0;
+  const starNote = win && winInfo && !winInfo.sticker ? (winInfo.stars === 3 ? (winInfo.bonus ? `Perfect! First try with no power-ups: +${winInfo.bonus} bonus coins.` : 'Perfect: first try, no power-ups.') : `For 3 stars: ${[winInfo.usedAny && 'no power-ups', !winInfo.firstTry && 'win on the first try'].filter(Boolean).join(' and ')}.`) : '';
+  const noteLines = starNote ? wrapText(starNote, w - 56) : [];
+  const h = head + 84 + (lines.length + noteLines.length) * 21 + 18 + nBtn * 64 + (kid && win && winInfo && !replaying ? 64 : 0);
+  const y = Math.max(90, 236 - head / 2);
   panel(x, y, w, h);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (head && winInfo.sticker) {
+    drawSticker(winInfo.sticker, VW / 2, y + 82, 104, reduceMotion ? -0.06 : -0.06 + Math.sin(performance.now() / 500) * 0.03);
+    if (winInfo.isNew) { ctx.fillStyle = UI.amber; rrect(VW / 2 + 30, y + 16, 92, 24, 12); ctx.fill(); numText('New sticker!', VW / 2 + 76, y + 28.5, 13, UI.ink); }
+  } else if (head) {
+    for (let i = 0; i < 3; i++) drawStar(VW / 2 + (i - 1) * 46, y + 36 + (i === 1 ? -4 : 0), i === 1 ? 20 : 17, i < winInfo.stars);
+  }
   ctx.fillStyle = UI.bone;
   ctx.font = `32px ${DISPLAY}`;
-  ctx.fillText(title, VW / 2, y + 46);
+  ctx.fillText(title, VW / 2, y + head + 46);
   ctx.font = `500 15px ${TEXT}`;
   ctx.fillStyle = 'rgba(242,220,194,.78)';
-  lines.forEach((l, i) => ctx.fillText(l, VW / 2, y + 84 + i * 21));
+  lines.forEach((l, i) => ctx.fillText(l, VW / 2, y + head + 84 + i * 21));
+  ctx.fillStyle = UI.amber;
+  noteLines.forEach((l, i) => ctx.fillText(l, VW / 2, y + head + 84 + (lines.length + i) * 21));
   const bx = x + 28, bw = w - 56;
-  let by = y + 84 + lines.length * 21 + 10;
+  let by = y + head + 84 + (lines.length + noteLines.length) * 21 + 10;
   const big = (label, color, fn, dark) => {
     ctx.fillStyle = shade(color, -0.35);
     rrect(bx, by + 5, bw, 52, 16); ctx.fill();
@@ -1683,7 +1736,7 @@ function drawOverlay() {
     const cur = savedLevel();
     big(`Back to level ${cur % window.CC_LEVELS.count(kid ? 'kid' : 'adult') + 1}`, '#5dbb4c', () => startLevel(cur));
     big('Open library', '#2f6fd0', openLibrary);
-  } else if (win) big('Next level', '#5dbb4c', () => startLevel(level + 1));
+  } else if (win) { big('Next level', '#5dbb4c', () => startLevel(level + 1)); if (kid && winInfo) big('My stickers', '#a35cff', openStickers); }
   else {
     if (!extraOpen && coins >= EXTRA_PRICE) big(`Buy extra slot for ${EXTRA_PRICE}`, UI.amber, () => { if (buyExtra()) { state = 'play'; stuckT = 0; } }, true);
     if (!kid && !usedPU.home && coins >= 25) big('Send a tile home for 25', UI.amber, () => { state = 'play'; stuckT = 0; armPower('home'); }, true);
@@ -1773,6 +1826,61 @@ function render() {
   drawGate();
 }
 
+// ---------- Owen's sticker book ----------
+function picCanvas(pic, px, silhouette) {
+  const c = document.createElement('canvas'), k = Math.max(2, Math.floor(px / Math.max(pic.W, pic.H)));
+  c.width = pic.W * k; c.height = pic.H * k;
+  const x = c.getContext('2d');
+  pic.g.forEach((h, j) => {
+    if (!h) return;
+    if (silhouette) { const n = parseInt(h.slice(1), 16), l = Math.round(((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11); x.fillStyle = `rgba(${l},${l},${l},.28)`; }
+    else x.fillStyle = h;
+    x.fillRect((j % pic.W) * k, Math.floor(j / pic.W) * k, k, k);
+  });
+  return c;
+}
+function openStickers() {
+  if (document.getElementById('stickers')) return;
+  libraryOpen = true;
+  // one sticker per kid picture, in the order Owen meets them
+  const seenNames = new Set(), all = [];
+  window.CC_LEVELS.kidList.forEach((spec, L) => { if (!seenNames.has(spec.design.name)) { seenNames.add(spec.design.name); all.push({ name: spec.design.name, L }); } });
+  const mine = (typeof customList === 'function' ? customList() : []).filter(c => c.kid && stickers.has('custom:' + c.id));
+  const got = all.filter(a => stickers.has(a.name)).length + mine.length;
+  const d = document.createElement('div');
+  d.id = 'stickers';
+  d.style.cssText = 'position:fixed;inset:0;z-index:8;background:#2a1b13;display:flex;flex-direction:column;align-items:center;font:15px system-ui,-apple-system,sans-serif;color:#f2dcc2;padding-top:env(safe-area-inset-top)';
+  d.innerHTML = `
+    <div style="width:min(420px,100%);box-sizing:border-box;padding:16px 16px 6px">
+      <div style="font:30px 'Lilita One',system-ui">Owen's stickers</div>
+      <div style="color:rgba(242,220,194,.72);font-size:14px;margin-top:2px">${got === 1 ? '1 sticker' : got + ' stickers'} collected. Finish a picture to get its sticker!</div>
+    </div>
+    <div style="flex:1;min-height:0;width:100%;overflow-y:auto;-webkit-overflow-scrolling:touch">
+      <div id="stkGrid" style="width:min(420px,100%);margin:0 auto;box-sizing:border-box;padding:10px 16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 14px"></div>
+    </div>
+    <div style="width:min(420px,100%);box-sizing:border-box;padding:10px 16px calc(14px + env(safe-area-inset-bottom))">
+      <button id="stkClose" style="width:100%;border:0;border-radius:20px;background:#5dbb4c;box-shadow:0 5px 0 #2e7a26;color:#fff;font:26px 'Lilita One',system-ui;padding:16px;min-height:64px">Keep playing</button>
+    </div>`;
+  document.body.appendChild(d);
+  const grid = d.querySelector('#stkGrid');
+  const add = (pic, name, has, i) => {
+    const cell = document.createElement('div');
+    cell.style.cssText = 'text-align:center;min-width:0';
+    const c = picCanvas(pic, 90, !has);
+    c.style.cssText = `width:100%;aspect-ratio:1/1;object-fit:contain;image-rendering:pixelated;display:block;border-radius:14px;${has ? `background:#fff;padding:6px;box-sizing:border-box;box-shadow:0 4px 0 rgba(0,0,0,.35);transform:rotate(${((i * 37) % 9 - 4) * 0.8}deg)` : 'background:#1f140d;padding:6px;box-sizing:border-box;opacity:.8'}`;
+    c.setAttribute('role', 'img'); c.setAttribute('aria-label', has ? name + ' sticker' : 'Sticker not found yet');
+    const label = document.createElement('div');
+    label.style.cssText = `font:13px 'Lilita One',system-ui;margin-top:8px;color:${has ? '#f2dcc2' : 'rgba(242,220,194,.35)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`;
+    label.textContent = has ? name : '?';
+    cell.append(c, label); grid.appendChild(cell);
+  };
+  all.forEach((a, i) => add(window.CC_LEVELS.makeLevel(a.L, mulberry32(a.L * 7919 + 13 + 777777), 'kid'), a.name, stickers.has(a.name), i));
+  mine.forEach((c, i) => add({ W: c.W, H: c.H, g: c.g }, c.name, true, all.length + i));
+  const close = () => { d.remove(); libraryOpen = false; cv.focus(); };
+  d.querySelector('#stkClose').onclick = close;
+  makeDialog(d, "Owen's stickers", close);
+}
+
 // ---------- library: browse and replay past levels ----------
 function openLibrary() {
   if (document.getElementById('library')) return;
@@ -1787,6 +1895,7 @@ function openLibrary() {
     <div style="width:min(420px,100%);box-sizing:border-box;padding:14px 16px 8px;display:flex;align-items:center;gap:12px">
       <div style="flex:1">
         <div style="font:28px 'Lilita One',system-ui">${kid ? "Owen's library" : 'Library'}</div>
+        ${kid ? `<button id="libStickers" style="margin:8px 8px 0 0;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;background:linear-gradient(135deg,#2f9bff,#a35cff,#ff7eb6);color:#fff;font:16px 'Lilita One',system-ui;padding:10px 14px;min-height:44px">Sticker book</button>` : `<div style="margin-top:6px;font:15px 'Lilita One',system-ui;color:#ffb547">★ ${Object.values(starMap).reduce((a, b) => a + b, 0)} of ${total * 3} stars</div>`}
         <button id="libAssist" style="margin-top:8px;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;font:600 13px system-ui;padding:10px 12px;min-height:44px"></button>
         <div style="color:rgba(242,220,194,.72);font-size:13px;margin-top:8px">${cur === 0 ? 'Beat a level and it shows up here.' : `Tap a picture to replay it. You've beaten ${Math.min(cur, total)} of ${total}.`}</div>
       </div>
@@ -1799,6 +1908,7 @@ function openLibrary() {
   const close = () => { d.remove(); libraryOpen = false; cv.focus(); };
   d.querySelector('#libClose').onclick = close;
   makeDialog(d, kid ? "Owen's library" : 'Library', close);
+  if (kid) d.querySelector('#libStickers').onclick = () => { close(); openStickers(); };
   const sw = d.querySelector('#libAssist');
   const paint = () => { sw.setAttribute('aria-pressed', String(colorAssist)); sw.textContent = `Color symbols: ${colorAssist ? 'on' : 'off'}`; sw.style.background = colorAssist ? '#f2dcc2' : '#4a3122'; sw.style.color = colorAssist ? '#22140c' : '#f2dcc2'; };
   sw.onclick = () => { setAssist(!colorAssist); paint(); };
@@ -1819,8 +1929,11 @@ function openLibrary() {
     const x = c.getContext('2d');
     pic.g.forEach((h, j) => { if (h) { x.fillStyle = h; x.fillRect((j % pic.W) * k, Math.floor(j / pic.W) * k, k, k); } });
     const tag = isCur ? 'Current' : df.tier ? df.name : '';
+    const st = !kid && !isCur ? (starMap[L] || 0) : 0;
+    const starsHtml = st ? `<div aria-label="${st} of 3 stars" style="font-size:15px;letter-spacing:1px;margin-top:3px"><span style="color:#ffb547">${'★'.repeat(st)}</span><span style="color:rgba(242,220,194,.3)">${'★'.repeat(3 - st)}</span></div>` : '';
     card.innerHTML = `<div style="font:17px 'Lilita One',system-ui;margin-top:7px">Level ${L + 1}</div>
       <div style="font-size:12px;color:rgba(242,220,194,.72);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${pic.title}</div>
+      ${starsHtml}
       ${tag ? `<div style="display:inline-block;margin-top:5px;padding:1px 8px;border-radius:9px;font:12px 'Lilita One',system-ui;background:${isCur ? '#f2dcc2' : tierCol[df.tier]};color:${isCur || df.tier === 1 ? '#22140c' : '#fff'}">${tag}</div>` : ''}`;
     card.prepend(c);
     card.onclick = () => { close(); startLevel(L, !isCur); };
@@ -1999,4 +2112,4 @@ bootLevel();
 requestAnimationFrame(frame);
 
 // test hook
-window.__cc = { persist, bootLevel, get attempt() { return attempt; }, setAssist, get holdColor() { return holdColor; }, armPower, doSendHome, doDigUp, doMasterKey, get armed() { return armed; }, get coins() { return coins; }, get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
+window.__cc = { openStickers, get winInfo() { return winInfo; }, get starMap() { return starMap; }, persist, bootLevel, get attempt() { return attempt; }, setAssist, get holdColor() { return holdColor; }, armPower, doSendHome, doDigUp, doMasterKey, get armed() { return armed; }, get coins() { return coins; }, get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
