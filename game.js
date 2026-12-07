@@ -522,9 +522,10 @@ function savedLevel() { try { return parseInt(localStorage.getItem(levelKey()) |
 try { kid = localStorage.getItem('crumbcrew.kid') === '1'; } catch (e) { }
 level = savedLevel();
 function setKid(on) {
+  persist();
   kid = on;
   try { localStorage.setItem('crumbcrew.kid', on ? '1' : '0'); } catch (e) { }
-  startLevel(savedLevel());
+  bootLevel();
 }
 function newGate() {
   // simple two-digit addition
@@ -535,9 +536,12 @@ try { speed = localStorage.getItem('crumbcrew.speed') === '2' ? 2 : 1; } catch (
 
 let replaying = false, libraryOpen = false;
 // Replays come from the Library: they never move your saved progress or pay coins.
-function startLevel(L, replay) {
+let attempt = 1, saveT = 0;
+function startLevel(L, replay, retry) {
+  attempt = retry && L === level ? attempt + 1 : 1;
   level = L;
   replaying = !!replay;
+  try { localStorage.removeItem(saveKey()); } catch (e) { }
   if (!replaying) { try { localStorage.setItem(levelKey(), String(L)); } catch (e) { } }
   lv = buildLevel(L);
   slots = new Array(SLOT.n).fill(null);
@@ -549,6 +553,53 @@ function startLevel(L, replay) {
   const ct0 = colTargets(); for (let c = 0; c < 4; c++) colX[c] = ct0[c];
   galN = slotCount();
 }
+
+function customById(id) { return null; }
+function startCustom(c) { }
+
+// ---------- resume: the level in progress survives closing the app ----------
+function saveKey() { return kid ? 'crumbcrew.save.kid' : 'crumbcrew.save'; }
+function snapshot() {
+  if (!lv || state !== 'play') return null;
+  // ants still out are counted as done, so no block is left without a tile to collect it
+  const cells = lv.cells.slice(), keys = new Map(lv.keys), opened = new Set();
+  for (const a of ants) if (!a.carry && cells[a.target] !== null) {
+    cells[a.target] = null;
+    if (keys.has(a.target)) { opened.add(keys.get(a.target)); keys.delete(a.target); }
+  }
+  const cols = lv.cols.map(c => c.filter(t => !(t.lock && (t.opening || opened.has(t.lock)))).map(t => ({ color: t.color, total: t.total, gid: t.gid, lock: t.lock })));
+  const sl = slots.map(x => x && !x.leave ? { color: x.color, total: x.total, sent: x.sent, gid: x.gid } : null);
+  return { v: 1, level, replaying, custom: lv.customId || null, attempt, cells, keys: [...keys], cols, slots: sl, extraOpen, usedPU };
+}
+function persist() {
+  const snap = snapshot();
+  try { if (snap) localStorage.setItem(saveKey(), JSON.stringify(snap)); } catch (e) { }
+}
+function resumeFrom(snap) {
+  if (snap.custom) { const c = customById(snap.custom); if (!c) return false; startCustom(c); }
+  else startLevel(snap.level, snap.replaying);
+  attempt = snap.attempt || 1;
+  lv.cells = snap.cells;
+  lv.keys = new Map(snap.keys);
+  lv.remaining = lv.cells.filter(c => c !== null).length;
+  lv.cols = snap.cols.map((c, ci) => c.map((t, i) => ({ id: tileId++, color: t.color, total: t.total, gid: t.gid, lock: t.lock, col: ci, ry: i })));
+  slots = new Array(SLOT.n).fill(null);
+  snap.slots.forEach((x, i) => { if (x) slots[i] = { color: x.color, total: x.total, sent: x.sent, done: x.sent, cool: 0.3, blocked: false, gid: x.gid, anim: 1, fromX: 0, fromY: 0, leave: 0 }; });
+  extraOpen = snap.extraOpen; usedPU = snap.usedPU || {};
+  tut = null; pendingCards = []; introT = 9;
+  const ct = colTargets(); for (let c = 0; c < 4; c++) colX[c] = ct[c];
+  galN = slotCount();
+  return true;
+}
+// open the mode you're in: resume the saved level if there is one, otherwise start fresh
+function bootLevel() {
+  let snap = null;
+  try { snap = JSON.parse(localStorage.getItem(saveKey()) || 'null'); } catch (e) { }
+  if (snap && snap.v === 1) { try { if (resumeFrom(snap)) { announce('Picked up where you left off.'); return; } } catch (e) { } }
+  startLevel(savedLevel());
+}
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persist(); });
+addEventListener('pagehide', persist);
 
 function extCenter(e) {
   const { EW, cs } = lv;
@@ -787,6 +838,7 @@ function update(dt) {
   flyKeys = flyKeys.filter(k => k.t < 1);
 
   if (state !== 'play') return;
+  if ((saveT += dt) > 2) { saveT = 0; persist(); }
   if (!autoFast && lv.cols.every(c => c.every(t => t.lock))) autoFast = true;
 
   for (let i = 0; i < slots.length; i++) {
@@ -856,6 +908,7 @@ function update(dt) {
     winT += dt;
     if (winT > 0.5) {
       state = 'win';
+      try { localStorage.removeItem(saveKey()); } catch (e) { }
       earned = kid || replaying ? 0 : WIN_COINS[lv.tier || 0];
       libHint = !replaying && !seen.has('library');
       if (libHint) markSeen('library');
@@ -879,7 +932,7 @@ function update(dt) {
   }
   stuckT = stuck && !armed ? stuckT + dt : 0;
   if (stuckT > 0.9) {
-    if (kid) { rescue(); stuckT = 0; } else { state = 'lose'; announce('Colony jammed. Every slot is waiting on a color no crew can reach. Press Enter to try again.'); }
+    if (kid) { rescue(); stuckT = 0; } else { state = 'lose'; try { localStorage.removeItem(saveKey()); } catch (e) { } announce('Colony jammed. Every slot is waiting on a color no crew can reach. Press Enter to try again.'); }
   }
 }
 
@@ -1361,7 +1414,7 @@ function drawHeader() {
   ctx.beginPath(); ctx.arc(34, 30, 10, -Math.PI * 0.2, Math.PI * 1.45); ctx.stroke();
   ctx.fillStyle = UI.bone;
   ctx.beginPath(); ctx.moveTo(43, 18); ctx.lineTo(45, 29); ctx.lineTo(35, 25); ctx.closePath(); ctx.fill();
-  button(12, top, 44, h, () => startLevel(level, replaying));
+  button(12, top, 44, h, () => startLevel(level, replaying, true));
 
   // Kid mode button: bright and inviting in your mode, dull and easy to ignore while a kid plays
   const ox0 = 62, ow = 56;
@@ -1634,7 +1687,7 @@ function drawOverlay() {
   else {
     if (!extraOpen && coins >= EXTRA_PRICE) big(`Buy extra slot for ${EXTRA_PRICE}`, UI.amber, () => { if (buyExtra()) { state = 'play'; stuckT = 0; } }, true);
     if (!kid && !usedPU.home && coins >= 25) big('Send a tile home for 25', UI.amber, () => { state = 'play'; stuckT = 0; armPower('home'); }, true);
-    big('Try again', '#2f6fd0', () => startLevel(level, replaying));
+    big('Try again', '#2f6fd0', () => startLevel(level, replaying, true));
   }
 }
 
@@ -1895,7 +1948,7 @@ window.addEventListener('keydown', e => {
     else if (t && t.lock) keyHint = { key: t.lock, x: tilePos(t).x + TRAY.s / 2, y: TRAY.y + TRAY.s / 2, t: 0 };
   } else if (n >= 5 && n <= 8 && !kid) armPower(POWERS[n - 5].id);
   else if (k === 'Escape') armed = null;
-  else if (k === 'r' || k === 'R') startLevel(level, replaying);
+  else if (k === 'r' || k === 'R') startLevel(level, replaying, true);
   else if (k === 'l' || k === 'L') openLibrary();
   else if (k === 's' || k === 'S') { fxOn = !fxOn; try { localStorage.setItem('crumbcrew.fx', fxOn ? '1' : '0'); } catch (err) { } announce(fxOn ? 'Sound on' : 'Sound off'); }
   else if (k === 'f' || k === 'F') { if (autoFast) { autoFast = false; speed = 1; } else speed = speed === 2 ? 1 : 2; announce(curSpeed() === 2 ? 'Double speed' : 'Normal speed'); }
@@ -1942,8 +1995,8 @@ function frame(now) {
   render();
   requestAnimationFrame(frame);
 }
-startLevel(level);
+bootLevel();
 requestAnimationFrame(frame);
 
 // test hook
-window.__cc = { setAssist, get holdColor() { return holdColor; }, armPower, doSendHome, doDigUp, doMasterKey, get armed() { return armed; }, get coins() { return coins; }, get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
+window.__cc = { persist, bootLevel, get attempt() { return attempt; }, setAssist, get holdColor() { return holdColor; }, armPower, doSendHome, doDigUp, doMasterKey, get armed() { return armed; }, get coins() { return coins; }, get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };

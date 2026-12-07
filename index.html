@@ -34,6 +34,8 @@
     var v = Date.now();
     function load(src, next) { var s = document.createElement('script'); s.src = src + '?v=' + v; s.onload = next; document.body.appendChild(s); }
     load('levels.js', function () { load('game.js'); });
+    // offline support (not available when opened as a local file)
+    if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(function () {});
   })();
 </script>
 </body>
