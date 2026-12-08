@@ -88,7 +88,17 @@ const ANT_SPEED = 120;
 
 // ---------- grid search ----------
 // The walk grid is the picture plus a one-cell ring around it (the frame the ants walk on).
-function findTarget(lv, color, claimed) {
+// Claims: how many ants are already headed to each block. A stone can take two (one per trip).
+class Claims {
+  constructor(m) { this.m = new Map(m || []); }
+  add(i) { this.m.set(i, (this.m.get(i) || 0) + 1); }
+  delete(i) { const n = (this.m.get(i) || 0) - 1; if (n > 0) this.m.set(i, n); else this.m.delete(i); }
+  any(i) { return this.m.has(i); }
+  full(i, hp) { return this.m.has(i) && this.m.get(i) >= ((hp && hp.get(i)) || 1); }
+  clone() { return new Claims(this.m); }
+}
+// pass: ants can walk through a block a crewmate already claimed (it'll be gone when they arrive), but not a stone that will only crack
+function findTarget(lv, color, claimed, pass) {
   const { W, H, EW, EH } = lv;
   const N = EW * EH;
   if (!lv._prev) { lv._prev = new Int32Array(N); lv._q = new Int32Array(N); }
@@ -110,13 +120,13 @@ function findTarget(lv, color, claimed) {
         const pi = py * W + px;
         const c = lv.cells[pi];
         if (c !== null) {
-          if ((color === null || c === color) && !(claimed && claimed.has(pi))) {
+          if ((color === null || c === color) && !(claimed && claimed.full(pi, lv.hp))) {
             const path = [];
             for (let k = e; k !== -1; k = prev[k]) path.push(k);
             path.reverse();
             return { path, target: pi, tExt: ne, color: c };
           }
-          continue;
+          if (!(pass && claimed && claimed.any(pi) && !(lv.hp && lv.hp.get(pi) > 1))) continue;
         }
       }
       prev[ne] = e; q[t++] = ne;
@@ -149,6 +159,17 @@ function exposedColors(lv) {
   }
   return counts;
 }
+
+// ---------- digging (stone blocks take two trips) ----------
+// Returns true when the block is gone, false when a stone only cracked.
+function digCell(o, cell) {
+  const hp = o.hp && o.hp.get(cell);
+  if (hp > 1) { o.hp.set(cell, hp - 1); return false; }
+  o.cells[cell] = null;
+  if (o.hp) o.hp.delete(cell);
+  return true;
+}
+function tripsLeft(o) { let n = 0; for (const c of o.cells) if (c !== null) n++; if (o.hp) for (const v of o.hp.values()) n += v - 1; return n; }
 
 // ---------- puzzle features ----------
 function hexMix(hex, amt) {
@@ -219,7 +240,34 @@ function addPuzzles(lv, df, rnd) {
     if (depth[cur] !== 1) continue;
     for (const c of path) { lv.cells[c] = TUN[t]; taken.add(c); }
     tunnels.push({ color: TUN[t], target, len: path.length });
+    // Decoys: small patches of the trail's color, buried 2-3 blocks deep and nearer the nest than the key.
+    // Send the trail's crew early and it digs the trail; wait until these are uncovered and it digs them instead.
+    const sx = (lv.EW >> 1) - 1, sy = H; // the nest, in picture coordinates
+    const dist = i => Math.abs(i % W - sx) + Math.abs(((i / W) | 0) - sy);
+    const dKey = dist(target);
+    let placed = 0;
+    for (let tries = 0; tries < 400 && placed < 2; tries++) {
+      const seed = Math.floor(rnd() * W * H);
+      if (lv.cells[seed] === null || depth[seed] < 2 || depth[seed] > 3 || taken.has(seed) || nb(seed).some(n => taken.has(n)) || dist(seed) >= dKey - 3) continue;
+      const clump = [seed];
+      while (clump.length < 3 + Math.floor(rnd() * 3)) {
+        const opts = clump.flatMap(nb).filter(n => !clump.includes(n) && !taken.has(n) && lv.cells[n] !== null && depth[n] >= 2 && !nb(n).some(m => taken.has(m) && !clump.includes(m)));
+        if (!opts.length) break;
+        clump.push(opts[Math.floor(rnd() * opts.length)]);
+      }
+      for (const c of clump) { lv.cells[c] = TUN[t]; taken.add(c); }
+      placed++;
+    }
   }
+  // Stones: blocks that need two trips. Anything behind them stays put until both are made.
+  const nStones = Math.round(W * H * (df.tier === 2 ? 0.045 : 0.02));
+  const stoneSpots = [];
+  for (let i = 0; i < W * H; i++) if (lv.cells[i] !== null && !taken.has(i) && depth[i] >= 1 && depth[i] <= 8) stoneSpots.push(i);
+  for (let k = 0; k < nStones && stoneSpots.length; k++) {
+    const i = stoneSpots.splice(Math.floor(rnd() * stoneSpots.length), 1)[0];
+    lv.hp.set(i, 2); taken.add(i);
+  }
+
   // Trick blocks: lone off-shade blocks sprinkled through the biggest color area.
   const counts = new Map();
   for (const c of lv.cells) if (c !== null && !TUN.includes(c)) counts.set(c, (counts.get(c) || 0) + 1);
@@ -242,6 +290,53 @@ function addPuzzles(lv, df, rnd) {
   return tunnels;
 }
 
+// ---------- solvability check ----------
+// Play the level out with unlimited slots. If it still jams, the jam is built in (not the player's fault).
+function solveRelaxed(lv) {
+  const o = { W: lv.W, H: lv.H, EW: lv.EW, EH: lv.EH, start: lv.start, cells: lv.cells.slice(), hp: new Map(lv.hp) };
+  const keys = new Map(lv.keys), cols = lv.cols.map(c => c.slice()), pending = [];
+  const grp = t => t.gid ? cols.flat().filter(x => x.gid === t.gid) : [t];
+  const acc = t => !t.lock && grp(t).every(m => { const col = cols[m.col], i = col.indexOf(m); return i === 0 || (col[i - 1].gid && col[i - 1].gid === m.gid); });
+  let progress = true;
+  while (progress) {
+    progress = false;
+    for (const col of cols) {
+      const t = col[0];
+      if (t && acc(t)) { for (const m of grp(t)) { cols[m.col].splice(cols[m.col].indexOf(m), 1); pending.push({ color: m.color, left: m.total }); } progress = true; }
+    }
+    for (const p of pending) {
+      while (p.left > 0) {
+        const f = findTarget(o, p.color, null);
+        if (!f) break;
+        p.left--; progress = true;
+        if (digCell(o, f.target) && keys.has(f.target)) {
+          const k = keys.get(f.target); keys.delete(f.target);
+          for (const col of cols) { const i = col.findIndex(x => x.lock === k); if (i >= 0) col.splice(i, 1); }
+        }
+      }
+    }
+  }
+  return { ok: tripsLeft(o) === 0, keysLeft: [...keys.values()] };
+}
+function makeSolvable(lv) {
+  let r = solveRelaxed(lv);
+  if (r.ok) return;
+  // first: drop the locks whose keys can't be dug out
+  for (const k of r.keysLeft) {
+    for (const [cell, kk] of lv.keys) if (kk === k) lv.keys.delete(cell);
+    for (const col of lv.cols) { const i = col.findIndex(t => t.lock === k); if (i >= 0) col.splice(i, 1); }
+  }
+  r = solveRelaxed(lv);
+  if (r.ok) return;
+  // then: untie everything
+  for (const col of lv.cols) for (const t of col) t.gid = 0;
+  r = solveRelaxed(lv);
+  if (r.ok) return;
+  // last resort: no locks at all
+  lv.keys.clear();
+  for (const col of lv.cols) for (let i = col.length - 1; i >= 0; i--) if (col[i].lock) col.splice(i, 1);
+}
+
 // ---------- level generation ----------
 let tileId = 1;
 function buildLevel(L, pic) {
@@ -253,7 +348,7 @@ function buildLevel(L, pic) {
     L, name: a.name, title: a.title, W, H, EW, EH, cs,
     bx: BOARD.x + (BOARD.size - EW * cs) / 2, by: BOARD.y + (BOARD.size - EH * cs) / 2,
     start: (EH - 1) * EW + (EW >> 1),
-    cells: a.g.slice(), keys: new Map(), total: a.g.filter(c => c !== null).length
+    cells: a.g.slice(), keys: new Map(), hp: new Map(), total: a.g.filter(c => c !== null).length
   };
   const easy = !!pic; // photo levels: no puzzles, no scramble, big tiles, can't be lost
   const df = kid || easy ? null : window.CC_LEVELS.difficulty(L);
@@ -264,17 +359,17 @@ function buildLevel(L, pic) {
   lv.remaining = lv.total;
 
   // Peel the picture in a playable order to decide the tile sequence.
-  const sim = { W, H, EW, EH, start: lv.start, cells: lv.cells.slice() };
+  const sim = { W, H, EW, EH, start: lv.start, cells: lv.cells.slice(), hp: new Map(lv.hp) };
   const minC = easy ? 60 : kid ? 4 : df.minC, maxC = easy ? 140 : kid ? Math.min(16, 8 + Math.floor(L / 8)) : df.maxC;
   const chunks = [];
-  let left = lv.total;
+  let left = tripsLeft(sim);
   // Tunnels are dug first, in order from the edge in, so each one is a single front-row tile.
   for (const t of tunnels) {
     const removed = [];
     for (let k = 0; k < t.len; k++) {
       const f = findTarget(sim, t.color, null);
       if (!f) break;
-      sim.cells[f.target] = null; removed.push(f.target);
+      digCell(sim, f.target); removed.push(f.target);
     }
     left -= removed.length;
     chunks.push({ color: t.color, total: removed.length, cells: removed, tunnel: t });
@@ -291,7 +386,7 @@ function buildLevel(L, pic) {
     for (let k = 0; k < n; k++) {
       const f = findTarget(sim, color, null);
       if (!f) break;
-      sim.cells[f.target] = null; removed.push(f.target);
+      digCell(sim, f.target); removed.push(f.target);
     }
     left -= removed.length;
     const prevChunk = chunks[chunks.length - 1];
@@ -360,19 +455,26 @@ function buildLevel(L, pic) {
   let gid = 1;
   if (L > 0) {
     const maxRows = Math.max(...cols.map(c => c.length));
+    // never tie a tile that sits behind a lock: its partner would be stuck until the lock opens,
+    // and that can deadlock the level when the key is buried under colors behind the same lock
+    const lockAt = cols.map(c => { const i = c.findIndex(t => t.lock); return i < 0 ? 1e9 : i; });
     for (let r = 1; r < maxRows; r++) {
       for (let c = 0; c < 3; c++) {
         const A = cols[c][r], B = cols[c + 1][r];
+        if (r >= lockAt[c] || r >= lockAt[c + 1]) continue;
         if (A && B && !A.lock && !B.lock && !A.gid && !B.gid && rnd() < linkP) { A.gid = B.gid = gid++; A.link = 'h'; }
       }
       for (let c = 0; c < 4; c++) {
         const A = cols[c][r], B = cols[c][r + 1];
+        if (r + 1 >= lockAt[c]) continue;
         if (A && B && !A.lock && !B.lock && !A.gid && !B.gid && rnd() < linkP * 0.5) { A.gid = B.gid = gid++; A.link = 'v'; }
       }
     }
   }
-  for (const c of cols) c.forEach((t, i) => { t.ry = i + 1.5; });
   lv.cols = cols;
+  cols.forEach((c, ci) => c.forEach(t => { t.col = ci; }));
+  makeSolvable(lv);
+  for (const c of lv.cols) c.forEach((t, i) => { t.ry = i + 1.5; });
   lv.tier = df ? df.tier : 0; lv.tierName = df ? df.name : '';
   lv.tunnelCount = tunnels.length;
   const freq = new Map(); for (const c of lv.cells) if (c !== null) freq.set(c, (freq.get(c) || 0) + 1);
@@ -388,6 +490,21 @@ try { colorAssist = localStorage.getItem('crumbcrew.assist') === '1'; } catch (e
 function setAssist(on) { colorAssist = on; try { localStorage.setItem('crumbcrew.assist', on ? '1' : '0'); } catch (e) { } }
 function symbolIndex(color) { const i = lv.palette.indexOf(color); return i < 0 ? 0 : i; }
 // Twelve shapes that stay tellable apart at 12px.
+let preview = null;
+// Run the crew's dig on a copy of the board: the blocks it would take, in order.
+function previewTile(t) {
+  const o = { W: lv.W, H: lv.H, EW: lv.EW, EH: lv.EH, start: lv.start, cells: lv.cells.slice(), hp: new Map(lv.hp) };
+  const cl = claimed.clone(), cells = new Set(); let k = 0, key = false;
+  for (let i = 0; i < t.total; i++) {
+    const f = findTarget(o, t.color, cl, true);
+    if (!f) break;
+    k++; cells.add(f.target);
+    if (digCell(o, f.target) && lv.keys.has(f.target)) key = true;
+  }
+  return { color: t.color, cells, k, n: t.total, key };
+}
+function holdTile(t) { holdColor = t.color; preview = previewTile(t); }
+function releaseHold() { holdColor = null; preview = null; }
 function drawSymbol(i, cx, cy, r, fill) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -425,7 +542,8 @@ let coach = null, pendingCards = [], tut = null, libHint = false;
 const CARDS = {
   lock: ['Locked tiles', 'A key is hidden in the picture. When a crew carries off the block under it, the matching lock opens. Tap a lock to see where its key is.'],
   link: ['Linked tiles', 'Tied tiles go out together, need a free slot each, and only clear once both reach 0.'],
-  tunnel: ['Tunnels', 'A colored trail leads to a buried key. Send that crew early and it digs straight in, instead of eating the outside.'],
+  tunnel: ['Tunnels', 'A colored trail leads to a buried key. Patches of the same color are buried nearer the nest: send the trail\'s crew before they\'re uncovered, or it digs those instead. Hold a tile to see where its crew will dig.'],
+  stone: ['Stone blocks', 'Gray-grained blocks take two trips: the first crew cracks it, the next one carries it off. Hold a tile to see what its crew can reach.'],
   trick: ['Trick blocks', 'Odd-shade specks hide inside the biggest color. Their crew has to wait until the specks are uncovered, so don\'t send it too early.'],
 };
 const KID_CARDS = {
@@ -436,8 +554,8 @@ function planTeaching() {
   if (replaying) return;
   const tk = kid ? 'kidtut' : 'tut';
   if (level === 0 && !seen.has(tk)) tut = { step: 0, t: 0, key: tk };
-  const has = { lock: lv.keys.size > 0, link: lv.cols.some(c => c.some(t => t.gid)), tunnel: lv.tunnelCount > 0, trick: lv.trickCount > 0 };
-  for (const k of ['lock', 'link', 'tunnel', 'trick']) {
+  const has = { lock: lv.keys.size > 0, link: lv.cols.some(c => c.some(t => t.gid)), tunnel: lv.tunnelCount > 0, trick: lv.trickCount > 0, stone: lv.hp.size > 0 };
+  for (const k of ['lock', 'link', 'tunnel', 'trick', 'stone']) {
     const card = kid ? KID_CARDS[k] : CARDS[k];
     const id = (kid ? 'kid_' : '') + k;
     if (has[k] && card && !seen.has(id)) pendingCards.push({ id, title: card[0], body: card[1] });
@@ -593,7 +711,7 @@ function startLevel(L, replay, retry) {
 }
 function resetPlay() {
   slots = new Array(SLOT.n).fill(null);
-  ants = []; claimed = new Set(); state = 'play'; extraOpen = kid || !!(lv && lv.easy); armed = null; usedPU = {}; holdColor = null;
+  ants = []; claimed = new Claims(); state = 'play'; extraOpen = kid || !!(lv && lv.easy); armed = null; usedPU = {}; holdColor = null; preview = null;
   stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = []; autoFast = false; introT = 0;
   planTeaching();
   setLabel();
@@ -624,14 +742,14 @@ function saveKey() { return kid ? 'crumbcrew.save.kid' : 'crumbcrew.save'; }
 function snapshot() {
   if (!lv || state !== 'play') return null;
   // ants still out are counted as done, so no block is left without a tile to collect it
-  const cells = lv.cells.slice(), keys = new Map(lv.keys), opened = new Set();
-  for (const a of ants) if (!a.carry && cells[a.target] !== null) {
-    cells[a.target] = null;
-    if (keys.has(a.target)) { opened.add(keys.get(a.target)); keys.delete(a.target); }
+  const o = { cells: lv.cells.slice(), hp: new Map(lv.hp) }, keys = new Map(lv.keys), opened = new Set();
+  for (const a of ants) if (!a.carry && o.cells[a.target] !== null) {
+    if (digCell(o, a.target) && keys.has(a.target)) { opened.add(keys.get(a.target)); keys.delete(a.target); }
   }
+  const cells = o.cells;
   const cols = lv.cols.map(c => c.filter(t => !(t.lock && (t.opening || opened.has(t.lock)))).map(t => ({ color: t.color, total: t.total, gid: t.gid, lock: t.lock })));
   const sl = slots.map(x => x && !x.leave ? { color: x.color, total: x.total, sent: x.sent, gid: x.gid } : null);
-  return { v: 1, level, replaying, custom: lv.customId || null, attempt, cells, keys: [...keys], cols, slots: sl, extraOpen, usedPU };
+  return { v: 1, level, replaying, custom: lv.customId || null, attempt, cells, hp: [...o.hp], keys: [...keys], cols, slots: sl, extraOpen, usedPU };
 }
 function persist() {
   const snap = snapshot();
@@ -643,6 +761,7 @@ function resumeFrom(snap) {
   attempt = snap.attempt || 1;
   lv.cells = snap.cells;
   lv.keys = new Map(snap.keys);
+  lv.hp = new Map(snap.hp || []);
   lv.remaining = lv.cells.filter(c => c !== null).length;
   lv.cols = snap.cols.map((c, ci) => c.map((t, i) => ({ id: tileId++, color: t.color, total: t.total, gid: t.gid, lock: t.lock, col: ci, ry: i })));
   slots = new Array(SLOT.n).fill(null);
@@ -912,7 +1031,7 @@ function update(dt) {
     if (s.sent < s.total) {
       s.cool -= gdt;
       if (s.cool <= 0) {
-        const f = findTarget(lv, s.color, claimed);
+        const f = findTarget(lv, s.color, claimed, true);
         if (f) { spawnAnt(s, f); s.sent++; s.cool = lv.easy ? 0.035 : 0.085; s.blocked = false; }
         else { s.blocked = true; s.cool = 0.2; }
       }
@@ -938,13 +1057,14 @@ function update(dt) {
     }
     if (a.i >= a.pts.length - 1) {
       if (!a.carry) {
-        lv.cells[a.target] = null;
         claimed.delete(a.target);
-        lv.remaining--;
         a.carry = true;
         pop();
-        a.slot.done++; // the tile counts the block the moment it's grabbed
-        if (lv.keys.has(a.target)) { unlock(lv.keys.get(a.target), a.target); lv.keys.delete(a.target); }
+        a.slot.done++; // the tile counts the trip the moment it's made
+        if (digCell(lv, a.target)) {
+          lv.remaining--;
+          if (lv.keys.has(a.target)) { unlock(lv.keys.get(a.target), a.target); lv.keys.delete(a.target); }
+        } else a.chip = true; // cracked a stone: carries a chip home
         a.pts = a.pts.slice().reverse(); a.i = 0; a.d = 0;
       } else {
         a.dead = true;
@@ -1122,6 +1242,7 @@ function drawAnt(a) {
   ctx.beginPath(); ctx.moveTo(6, -1); ctx.lineTo(9, -3.5); ctx.moveTo(6, 1); ctx.lineTo(9, 3.5); ctx.stroke();
   if (a.carry) {
     const bs = 7;
+    if (a.chip) { ctx.fillStyle = '#6b6f76'; ctx.fillRect(4.5, -2.5, 5, 5); ctx.restore(); return; }
     ctx.fillStyle = shade(hex, -0.25);
     ctx.fillRect(4.5, -bs / 2, bs, bs);
     ctx.fillStyle = hex;
@@ -1155,16 +1276,38 @@ function drawBoard() {
     if (c === null) continue;
     drawBlock(bx + (x + 1) * cs, by + (y + 1) * cs, cs, c);
   }
+  // stones: grey grain on top; a crack once the first crew has been
+  for (const [cell, hp] of lv.hp) {
+    const x = bx + (cell % W + 1) * cs, y = by + (((cell / W) | 0) + 1) * cs;
+    ctx.fillStyle = 'rgba(40,40,44,.42)'; ctx.fillRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
+    ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fillRect(x + cs * 0.2, y + cs * 0.25, cs * 0.18, cs * 0.15); ctx.fillRect(x + cs * 0.6, y + cs * 0.55, cs * 0.15, cs * 0.12);
+    ctx.strokeStyle = 'rgba(20,20,22,.8)'; ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
+    if (hp === 1) { ctx.beginPath(); ctx.moveTo(x + cs * 0.2, y + cs * 0.15); ctx.lineTo(x + cs * 0.5, y + cs * 0.5); ctx.lineTo(x + cs * 0.35, y + cs * 0.85); ctx.moveTo(x + cs * 0.5, y + cs * 0.5); ctx.lineTo(x + cs * 0.85, y + cs * 0.4); ctx.stroke(); }
+  }
   if (holdColor) {
     ctx.fillStyle = 'rgba(15,9,6,.68)';
     ctx.fillRect(bx + cs, by + cs, W * cs, H * cs);
     const pulse = reduceMotion ? 1 : 0.75 + 0.25 * Math.sin(performance.now() / 160);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      if (lv.cells[y * W + x] !== holdColor) continue;
-      drawBlock(bx + (x + 1) * cs, by + (y + 1) * cs, cs, holdColor);
-      ctx.strokeStyle = `rgba(242,220,194,${pulse})`; ctx.lineWidth = 1.5;
-      ctx.strokeRect(bx + (x + 1) * cs + 0.75, by + (y + 1) * cs + 0.75, cs - 1.5, cs - 1.5);
+      const i = y * W + x;
+      if (lv.cells[i] !== holdColor) continue;
+      const px = bx + (x + 1) * cs, py = by + (y + 1) * cs;
+      drawBlock(px, py, cs, holdColor);
+      if (preview && preview.cells.has(i)) {
+        // this crew would dig it now
+        ctx.strokeStyle = `rgba(255,181,71,${pulse})`; ctx.lineWidth = 2;
+        ctx.strokeRect(px + 1, py + 1, cs - 2, cs - 2);
+      } else { ctx.fillStyle = 'rgba(15,9,6,.35)'; ctx.fillRect(px, py, cs, cs); }
     }
+  }
+  if (preview) {
+    const txt = preview.k === 0 ? 'Can\'t reach any yet' : `Reaches ${preview.k} of ${preview.n} now${preview.key ? ', digs out a key' : ''}`;
+    ctx.font = `600 13px ${TEXT}`;
+    const tw = ctx.measureText(txt).width + 28;
+    ctx.fillStyle = preview.key ? UI.amber : UI.bone; rrect((VW - tw) / 2, by + 6, tw, 28, 14); ctx.fill();
+    ctx.fillStyle = UI.ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(txt, VW / 2, by + 20.5);
   }
   for (const [cell, key] of lv.keys) {
     const x = cell % W, y = (cell / W) | 0;
@@ -1355,8 +1498,8 @@ function drawTray() {
       if (!acc && r > 0) { ctx.fillStyle = 'rgba(31,20,13,.52)'; rrect(x, y, TRAY.s, TRAY.s, TRAY.s * 0.2); ctx.fill(); }
       if (armed === 'dig') { if (r > 0) { targetRing(x, y, TRAY.s); button(x, y, TRAY.s, TRAY.s, () => doDigUp(t)); } }
       else if (armed) { /* other power-ups target other things */ }
-      else if (acc && state === 'play') button(x, y, TRAY.s, TRAY.s, () => takeTile(t), () => { holdColor = t.color; }, { ms: 280, release: () => { holdColor = null; } });
-      else if (state === 'play') button(x, y, TRAY.s, TRAY.s, () => groupOf(t).forEach(shake), () => { holdColor = t.color; }, { ms: 280, release: () => { holdColor = null; } });
+      else if (acc && state === 'play') button(x, y, TRAY.s, TRAY.s, () => takeTile(t), () => holdTile(t), { ms: 280, release: releaseHold });
+      else if (state === 'play') button(x, y, TRAY.s, TRAY.s, () => groupOf(t).forEach(shake), () => holdTile(t), { ms: 280, release: releaseHold });
     }
   }
   ctx.restore();
@@ -2206,8 +2349,8 @@ window.addEventListener('keydown', e => {
   e.preventDefault();
 });
 // holding a number key lights up that column's blocks, like press-and-hold on a tile
-window.addEventListener('keydown', e => { if (e.repeat && /^[1-4]$/.test(e.key) && state === 'play' && !armed) { const c = liveCols()[+e.key - 1]; if (c != null && lv.cols[c][0] && !lv.cols[c][0].lock) holdColor = lv.cols[c][0].color; } });
-window.addEventListener('keyup', e => { if (/^[1-4]$/.test(e.key)) holdColor = null; });
+window.addEventListener('keydown', e => { if (e.repeat && /^[1-4]$/.test(e.key) && state === 'play' && !armed && !preview) { const c = liveCols()[+e.key - 1]; if (c != null && lv.cols[c][0] && !lv.cols[c][0].lock) holdTile(lv.cols[c][0]); } });
+window.addEventListener('keyup', e => { if (/^[1-4]$/.test(e.key)) releaseHold(); });
 
 // ---------- grown-up exit: hold Kid mode with two fingers for 3 seconds ----------
 const kidTouches = new Map(); let kidExitTimer = null;
@@ -2248,4 +2391,4 @@ bootLevel();
 requestAnimationFrame(frame);
 
 // test hook
-window.__cc = { openCamera, get cameraPending() { return cameraPending; }, photoToPicture, saveCustom, startCustom, customList, openStickers, get winInfo() { return winInfo; }, get starMap() { return starMap; }, persist, bootLevel, get attempt() { return attempt; }, setAssist, get holdColor() { return holdColor; }, armPower, doSendHome, doDigUp, doMasterKey, get armed() { return armed; }, get coins() { return coins; }, get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
+window.__cc = { solveRelaxed, previewTile, holdTile, releaseHold, get preview() { return preview; }, openCamera, get cameraPending() { return cameraPending; }, photoToPicture, saveCustom, startCustom, customList, openStickers, get winInfo() { return winInfo; }, get starMap() { return starMap; }, persist, bootLevel, get attempt() { return attempt; }, setAssist, get holdColor() { return holdColor; }, armPower, doSendHome, doDigUp, doMasterKey, get armed() { return armed; }, get coins() { return coins; }, get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };

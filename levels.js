@@ -1082,8 +1082,8 @@
     const tier = tierOf(L), p = Math.min(1, L / 120);
     const D = [
       { slots: 5, disorder: 12 + 8 * p, linkP: 0.26 + 0.1 * p, locks: L < 3 ? 0 : 1 + (p > 0.35 ? 1 : 0), minC: 9 + 5 * p, maxC: 26 + 16 * p, bgTones: L < 6 ? 1 : 2, shade: L >= 10 },
-      { slots: 5, disorder: 22 + 8 * p, linkP: 0.44 + 0.1 * p, locks: 2 + (p > 0.3 ? 1 : 0), minC: 14 + 5 * p, maxC: 36 + 9 * p, bgTones: 3, shade: true },
-      { slots: 5, disorder: 30 + 8 * p, linkP: 0.56 + 0.1 * p, locks: 4, minC: 18 + 6 * p, maxC: 45, bgTones: 3, shade: 2 },
+      { slots: 5, disorder: 25, linkP: 0.36 + 0.1 * p, locks: 2 + (p > 0.3 ? 1 : 0), minC: 14 + 5 * p, maxC: 36 + 9 * p, bgTones: 3, shade: true },
+      { slots: 5, disorder: 32, linkP: 0.55 + 0.1 * p, locks: 4, minC: 20 + 6 * p, maxC: 45, bgTones: 3, shade: 2 },
     ][tier];
     D.disorder = Math.round(D.disorder); D.minC = Math.round(D.minC); D.maxC = Math.min(45, Math.round(D.maxC));
     return Object.assign({ tier, name: TIERS[tier] }, D);
