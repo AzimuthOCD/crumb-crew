@@ -530,8 +530,8 @@ function setKid(on) {
   bootLevel();
 }
 function newGate() {
-  // simple two-digit addition
-  const a = 12 + Math.floor(Math.random() * 38), b = 13 + Math.floor(Math.random() * 37);
+  // single-digit addition
+  const a = 2 + Math.floor(Math.random() * 8), b = 2 + Math.floor(Math.random() * 8);
   gate = { a, b, input: '', wrong: 0 };
 }
 try { speed = localStorage.getItem('crumbcrew.speed') === '2' ? 2 : 1; } catch (e) { }
