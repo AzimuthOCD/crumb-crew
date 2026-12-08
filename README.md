@@ -8,7 +8,7 @@ A little ant-hauling puzzle. Tap a numbered tile to send a crew of that color ou
 - Once every tile has left the tray, the game switches to 2x speed for the rest of the level.
 - Your spot is saved as you play and the game works offline once loaded.
 - Stars on your levels (3 = first try, no power-ups; first 3-star win pays 15 bonus coins). Owen collects a sticker for every picture he finishes.
-- Make your own level from a photo or a drawing (Library, Make your own).
+- Take a photo and play it: the camera button (big in kid mode, in the Library for everyone) turns a photo into a 60-block picture you can't lose.
 - Tap the level title to open the Library: every level you have beaten in that mode, ready to replay. Replays keep your progress and earn no coins.
 - **Owen** button: kid mode with its own 60 holiday, space, pup, snow and garden pictures, smaller tiles, no locks, and no lose screen (stuck crews walk back to the tray). Turning it off takes a two-digit addition problem.
 

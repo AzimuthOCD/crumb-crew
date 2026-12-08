@@ -255,7 +255,8 @@ function buildLevel(L, pic) {
     start: (EH - 1) * EW + (EW >> 1),
     cells: a.g.slice(), keys: new Map(), total: a.g.filter(c => c !== null).length
   };
-  const df = kid ? null : window.CC_LEVELS.difficulty(pic ? 20 : L);
+  const easy = !!pic; // photo levels: no puzzles, no scramble, big tiles, can't be lost
+  const df = kid || easy ? null : window.CC_LEVELS.difficulty(L);
 
   // Hard and Super hard puzzles: tunnels to buried keys, and trick blocks.
   const tunnels = df && df.tier >= 1 ? addPuzzles(lv, df, rnd) : [];
@@ -264,7 +265,7 @@ function buildLevel(L, pic) {
 
   // Peel the picture in a playable order to decide the tile sequence.
   const sim = { W, H, EW, EH, start: lv.start, cells: lv.cells.slice() };
-  const minC = kid ? 4 : df.minC, maxC = kid ? Math.min(16, 8 + Math.floor(L / 8)) : df.maxC;
+  const minC = easy ? 60 : kid ? 4 : df.minC, maxC = easy ? 140 : kid ? Math.min(16, 8 + Math.floor(L / 8)) : df.maxC;
   const chunks = [];
   let left = lv.total;
   // Tunnels are dug first, in order from the edge in, so each one is a single front-row tile.
@@ -294,14 +295,14 @@ function buildLevel(L, pic) {
     }
     left -= removed.length;
     const prevChunk = chunks[chunks.length - 1];
-    if (prevChunk && prevChunk.color === color && prevChunk.total + removed.length <= 45) {
+    if (prevChunk && prevChunk.color === color && prevChunk.total + removed.length <= Math.max(45, maxC)) {
       prevChunk.total += removed.length; prevChunk.cells.push(...removed);
     } else chunks.push({ color, total: removed.length, cells: removed });
   }
 
   // Adult levels: scramble the order so the front of the tray isn't always what's reachable.
   // The scramble window grows with the level, which is what makes later levels losable.
-  if (!kid) {
+  if (df) {
     const d = window.__disorder != null ? window.__disorder : df.disorder;
     for (let i = forced; i < chunks.length; i++) {
       const j = i + Math.floor(rnd() * (d + 1));
@@ -325,7 +326,7 @@ function buildLevel(L, pic) {
   }
 
   // Locks and keys.
-  const nLocks = kid ? 0 : Math.min(KEY_ORDER.length, Math.max(df.locks, tunnels.length));
+  const nLocks = !df ? 0 : Math.min(KEY_ORDER.length, Math.max(df.locks, tunnels.length));
   const used = new Set();
   // Tunnel keys: the lock sits one tile deep in another column, so ignoring the tunnel blocks that column early.
   tunnels.forEach((t, j) => {
@@ -355,7 +356,7 @@ function buildLevel(L, pic) {
   }
 
   // Linked pairs.
-  const linkP = kid ? (L < 10 ? 0 : 0.08) : df.linkP;
+  const linkP = easy ? 0 : kid ? (L < 10 ? 0 : 0.08) : df.linkP;
   let gid = 1;
   if (L > 0) {
     const maxRows = Math.max(...cols.map(c => c.length));
@@ -592,7 +593,7 @@ function startLevel(L, replay, retry) {
 }
 function resetPlay() {
   slots = new Array(SLOT.n).fill(null);
-  ants = []; claimed = new Set(); state = 'play'; extraOpen = kid; armed = null; usedPU = {}; holdColor = null;
+  ants = []; claimed = new Set(); state = 'play'; extraOpen = kid || !!(lv && lv.easy); armed = null; usedPU = {}; holdColor = null;
   stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = []; autoFast = false; introT = 0;
   planTeaching();
   setLabel();
@@ -614,6 +615,7 @@ function startCustom(c, retry) {
   try { localStorage.removeItem(saveKey()); } catch (e) { }
   lv = buildLevel(kid ? 5 : 20, { name: c.name, title: c.name, W: c.W, H: c.H, g: c.g.slice() });
   lv.customId = c.id;
+  lv.easy = true;
   resetPlay();
 }
 
@@ -911,7 +913,7 @@ function update(dt) {
       s.cool -= gdt;
       if (s.cool <= 0) {
         const f = findTarget(lv, s.color, claimed);
-        if (f) { spawnAnt(s, f); s.sent++; s.cool = 0.085; s.blocked = false; }
+        if (f) { spawnAnt(s, f); s.sent++; s.cool = lv.easy ? 0.035 : 0.085; s.blocked = false; }
         else { s.blocked = true; s.cool = 0.2; }
       }
     } else {
@@ -993,7 +995,7 @@ function update(dt) {
   }
   stuckT = stuck && !armed ? stuckT + dt : 0;
   if (stuckT > 0.9) {
-    if (kid) { rescue(); stuckT = 0; } else { state = 'lose'; try { localStorage.removeItem(saveKey()); } catch (e) { } announce('Colony jammed. Every slot is waiting on a color no crew can reach. Press Enter to try again.'); }
+    if (kid || lv.easy) { rescue(); stuckT = 0; } else { state = 'lose'; try { localStorage.removeItem(saveKey()); } catch (e) { } announce('Colony jammed. Every slot is waiting on a color no crew can reach. Press Enter to try again.'); }
   }
 }
 
@@ -1002,6 +1004,7 @@ let buttons = [];
 function button(x, y, w, h, fn, hold, opt) { buttons.push({ x, y, w, h, fn, hold, ms: opt && opt.ms, release: opt && opt.release }); }
 
 function drawBlock(x, y, s, hex) {
+  if (s < 8) { ctx.fillStyle = hex; ctx.fillRect(x, y, s - 0.4, s - 0.4); return; }
   ctx.fillStyle = shade(hex, -0.28);
   ctx.fillRect(x + 0.5, y + 0.5, s - 1, s - 1);
   ctx.fillStyle = hex;
@@ -1393,7 +1396,17 @@ function drawPowerBar() {
   ctx.fillRect(-ox / scale, BAR.y, cv.width / dpr / scale, VH - BAR.y + oy / scale + 4);
   ctx.fillStyle = UI.loam;
   ctx.fillRect(-ox / scale, BAR.y, cv.width / dpr / scale, 2);
-  if (kid) return; // Owen's extra slot is free and open; no shop in kid mode
+  if (kid) {
+    // Owen's bar: one big, bouncy camera. Tap it and the camera opens.
+    const w = 150, h = 60, x = (VW - w) / 2, y = BAR.y + 8;
+    const bob = reduceMotion ? 0 : Math.sin(performance.now() / 330) * 2;
+    ctx.fillStyle = shade('#2f9bff', -0.4); rrect(x, y + 5 + bob, w, h, 20); ctx.fill();
+    const g = ctx.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, '#2f9bff'); g.addColorStop(1, '#a35cff');
+    ctx.fillStyle = g; rrect(x, y + bob, w, h, 20); ctx.fill();
+    drawCameraIcon(VW / 2, y + h / 2 + bob, 44, '#fff', '#6a4bd6');
+    if (state === 'play' && !making) button(x, y, w, h, () => { cameraPending = true; });
+    return;
+  }
   const n = POWERS.length, gap = 8, w = (VW - 24 - gap * (n - 1)) / n, h = 60, y = BAR.y + 9;
   POWERS.forEach((p, k) => {
     const x = 12 + k * (w + gap);
@@ -1645,16 +1658,16 @@ function drawToast() {
 }
 
 function drawIntro() {
-  if (!lv.tier || introT > 1.8 || state !== 'play') return;
+  if ((!lv.tier && !lv.easy) || introT > 1.8 || state !== 'play') return;
   const t = introT;
   const a = reduceMotion ? (t < 1.5 ? 1 : 0) : t < 0.25 ? t / 0.25 : t > 1.4 ? Math.max(0, 1 - (t - 1.4) / 0.4) : 1;
   const sc = reduceMotion ? 1 : 0.85 + 0.15 * ease(Math.min(1, t / 0.3));
-  const col = TIER_COLOR[lv.tier];
+  const col = lv.easy ? '#5dbb4c' : TIER_COLOR[lv.tier];
   ctx.save();
   ctx.globalAlpha = a;
   ctx.translate(VW / 2, 230); ctx.scale(sc, sc);
   ctx.font = `40px ${DISPLAY}`;
-  const label = lv.tierName + ' level', w = ctx.measureText(label).width + 48;
+  const label = lv.easy ? 'Your picture!' : lv.tierName + ' level', w = ctx.measureText(label).width + 48;
   ctx.fillStyle = 'rgba(15,9,6,.8)';
   rrect(-w / 2, -40, w, 80, 24); ctx.fill();
   ctx.strokeStyle = col; ctx.lineWidth = 3;
@@ -1852,8 +1865,15 @@ const hex2 = v => v.toString(16).padStart(2, '0');
 function photoToPicture(img, size, k) {
   const ratio = img.width / img.height;
   const W = ratio >= 1 ? size : Math.max(8, Math.round(size * ratio)), H = ratio >= 1 ? Math.max(8, Math.round(size / ratio)) : size;
+  // halve the photo step by step before the final shrink; one giant jump blurs and aliases
+  let src = img, sw = img.width, sh = img.height;
+  while (sw / 2 > W * 2) {
+    const t = document.createElement('canvas'); t.width = Math.round(sw / 2); t.height = Math.round(sh / 2);
+    const tx = t.getContext('2d'); tx.imageSmoothingQuality = 'high'; tx.drawImage(src, 0, 0, t.width, t.height);
+    src = t; sw = t.width; sh = t.height;
+  }
   const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, W, H);
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, W, H);
   const d = x.getImageData(0, 0, W, H).data, px = [];
   for (let i = 0; i < W * H; i++) px.push([d[i * 4], d[i * 4 + 1], d[i * 4 + 2], d[i * 4 + 3]]);
   const solid = px.filter(p => p[3] > 127);
@@ -1875,106 +1895,47 @@ function photoToPicture(img, size, k) {
   const pal = cent.map(c2 => '#' + c2.map(v => hex2(Math.round(v))).join(''));
   return { W, H, g: px.map(p => p[3] > 127 ? pal[near(p)] : null) };
 }
-const DRAW_COLORS = ['#e5484d', '#ff9f1c', '#ffd23f', '#5dbb4c', '#2bb3a3', '#2f6fd0', '#8e5bd6', '#ff7eb6', '#8a5a3b', '#f4f1ea', '#2b2d31'];
-function openStudio() {
-  if (document.getElementById('studio')) return;
-  libraryOpen = true;
-  const size = kid ? 16 : 24;
-  let mode = kid ? 'draw' : 'photo', pic = null, paint = DRAW_COLORS[0];
-  const grid = new Array(size * size).fill(null);
-  const d = document.createElement('div');
-  d.id = 'studio';
-  d.style.cssText = 'position:fixed;inset:0;z-index:9;background:#2a1b13;display:flex;flex-direction:column;align-items:center;font:15px system-ui,-apple-system,sans-serif;color:#f2dcc2;padding-top:env(safe-area-inset-top);overflow-y:auto';
-  const btn = 'border:0;border-radius:14px;box-shadow:0 3px 0 #1f140d;font:600 15px system-ui;padding:11px 14px;min-height:44px;';
-  d.innerHTML = `
-    <div style="width:min(420px,100%);box-sizing:border-box;padding:14px 16px 8px;display:flex;align-items:center;gap:12px">
-      <div style="flex:1;font:28px 'Lilita One',system-ui">${kid ? 'Draw a picture' : 'Make a level'}</div>
-      <button id="stClose" style="${btn}background:#4a3122;color:#f2dcc2">Close</button>
-    </div>
-    ${kid ? '' : `<div role="tablist" style="width:min(420px,100%);box-sizing:border-box;padding:0 16px 10px;display:flex;gap:8px">
-      <button role="tab" id="tabPhoto" style="${btn}flex:1">From a photo</button>
-      <button role="tab" id="tabDraw" style="${btn}flex:1">Draw</button></div>`}
-    <div id="stBody" style="width:min(420px,100%);box-sizing:border-box;padding:0 16px"></div>
-    <div style="width:min(420px,100%);box-sizing:border-box;padding:12px 16px calc(16px + env(safe-area-inset-bottom))">
-      <label style="display:block;font-size:13px;color:rgba(242,220,194,.72);margin-bottom:6px" for="stName">Name</label>
-      <input id="stName" maxlength="24" value="${kid ? "Owen's picture" : 'My picture'}" style="width:100%;box-sizing:border-box;border:2px solid #5f402d;border-radius:12px;background:#170e09;color:#f2dcc2;font:16px system-ui;padding:11px 12px;min-height:44px">
-      <button id="stPlay" style="${btn}margin-top:12px;width:100%;background:#2b7d27;color:#fff;font:24px 'Lilita One',system-ui;min-height:60px;box-shadow:0 5px 0 #1d5a1a">${kid ? 'Play it!' : 'Save and play'}</button>
-      <div id="stMsg" role="status" style="min-height:20px;margin-top:8px;font-size:13px;color:#ffb547;text-align:center"></div>
-    </div>`;
-  document.body.appendChild(d);
-  const body = d.querySelector('#stBody'), msg = d.querySelector('#stMsg');
-  const close = () => { d.remove(); libraryOpen = false; cv.focus(); };
-  d.querySelector('#stClose').onclick = close;
-  const preview = (p, px) => { const c = picCanvas(p, px); c.style.cssText = 'width:100%;max-width:300px;aspect-ratio:1/1;object-fit:contain;image-rendering:pixelated;display:block;margin:0 auto;background:#170e09;border-radius:12px'; return c; };
-  function showPhoto() {
-    mode = 'photo';
-    body.innerHTML = `<p style="margin:0 0 10px;color:rgba(242,220,194,.72);font-size:14px">Pick a photo and it becomes a 30-block pixel picture to haul.</p>
-      <label style="${btn}display:block;text-align:center;background:#2f6fd0;color:#fff;cursor:pointer">Choose a photo<input id="stFile" type="file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0"></label>
-      <div id="stPrev" style="margin-top:12px"></div>
-      <label style="display:flex;align-items:center;gap:10px;margin-top:10px;font-size:14px">Colors <input id="stK" type="range" min="4" max="10" value="7" style="flex:1;min-height:44px"><span id="stKv">7</span></label>`;
-    let img = null;
-    const render = () => { if (!img) return; const k = +body.querySelector('#stK').value; body.querySelector('#stKv').textContent = k; pic = photoToPicture(img, 30, k); const pv = body.querySelector('#stPrev'); pv.innerHTML = ''; if (pic) pv.appendChild(preview(pic, 300)); };
-    body.querySelector('#stFile').onchange = e => {
-      const f = e.target.files[0]; if (!f) return;
-      const url = URL.createObjectURL(f), im = new Image();
-      im.onload = () => { img = im; render(); URL.revokeObjectURL(url); msg.textContent = ''; };
-      im.onerror = () => { msg.textContent = "That photo couldn't be opened. Try a JPEG or PNG."; };
-      im.src = url;
+// ---------- camera: snap a photo and play it ----------
+// The input opens the camera directly (capture), never the photo library.
+const camInput = (() => {
+  const i = document.createElement('input');
+  i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'environment');
+  i.style.cssText = 'position:fixed;left:-999px;top:0;opacity:0';
+  i.setAttribute('aria-hidden', 'true'); i.tabIndex = -1;
+  document.body.appendChild(i);
+  i.addEventListener('change', () => {
+    const f = i.files && i.files[0]; i.value = '';
+    if (!f) return;
+    making = true;
+    const url = URL.createObjectURL(f), img = new Image();
+    img.onload = () => {
+      try {
+        const pic = photoToPicture(img, 60, 12);
+        URL.revokeObjectURL(url);
+        if (!pic) { making = false; return; }
+        const n = customList().filter(c => !!c.kid === kid).length + 1;
+        const c = { id: Date.now().toString(36), name: kid ? `Owen's photo ${n}` : `Photo ${n}`, kid, W: pic.W, H: pic.H, g: pic.g, photo: true };
+        try { saveCustom(c); } catch (e) { }
+        making = false;
+        startCustom(c);
+      } catch (e) { making = false; showToast("That photo didn't work. Try again."); }
     };
-    body.querySelector('#stK').oninput = render;
-  }
-  function showDraw() {
-    mode = 'draw';
-    body.innerHTML = `<canvas id="stCanvas" style="width:100%;max-width:340px;aspect-ratio:1/1;display:block;margin:0 auto;touch-action:none;border-radius:12px;background:#170e09" aria-label="Drawing grid, ${size} by ${size}"></canvas>
-      <div id="stPal" style="display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:12px"></div>`;
-    const cv2 = body.querySelector('#stCanvas'), N = size, cell = 20;
-    cv2.width = N * cell; cv2.height = N * cell;
-    const x = cv2.getContext('2d');
-    const draw = () => {
-      x.fillStyle = '#170e09'; x.fillRect(0, 0, N * cell, N * cell);
-      for (let i = 0; i < N * N; i++) {
-        const px = (i % N) * cell, py = Math.floor(i / N) * cell;
-        if (grid[i]) { x.fillStyle = grid[i]; x.fillRect(px + 1, py + 1, cell - 2, cell - 2); }
-        else { x.strokeStyle = '#2f2016'; x.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1); }
-      }
-    };
-    const at = e => { const r = cv2.getBoundingClientRect(); const gx = Math.floor((e.clientX - r.left) / r.width * N), gy = Math.floor((e.clientY - r.top) / r.height * N); return gx >= 0 && gy >= 0 && gx < N && gy < N ? gy * N + gx : -1; };
-    let down = false;
-    const put = e => { const i = at(e); if (i >= 0) { grid[i] = paint; draw(); } };
-    cv2.onpointerdown = e => { down = true; cv2.setPointerCapture(e.pointerId); put(e); };
-    cv2.onpointermove = e => { if (down) put(e); };
-    cv2.onpointerup = cv2.onpointercancel = () => { down = false; };
-    const pal = body.querySelector('#stPal');
-    const swatch = (col, label) => {
-      const b2 = document.createElement('button');
-      b2.setAttribute('aria-label', label);
-      b2.style.cssText = `min-height:${kid ? 54 : 44}px;border-radius:14px;border:3px solid ${col === paint ? '#f2dcc2' : 'transparent'};background:${col || '#170e09'};color:#f2dcc2;font:600 13px system-ui;box-shadow:0 3px 0 #1f140d`;
-      if (!col) b2.textContent = 'Erase';
-      b2.onclick = () => { paint = col; [...pal.children].forEach(ch => ch.style.borderColor = 'transparent'); b2.style.borderColor = '#f2dcc2'; };
-      pal.appendChild(b2);
-    };
-    DRAW_COLORS.forEach((c, i) => swatch(c, 'Color ' + (i + 1)));
-    swatch(null, 'Eraser');
-    draw();
-  }
-  if (!kid) {
-    const tabs = [d.querySelector('#tabPhoto'), d.querySelector('#tabDraw')];
-    const sel = i => tabs.forEach((t, j) => { t.setAttribute('aria-selected', String(i === j)); t.style.background = i === j ? '#f2dcc2' : '#4a3122'; t.style.color = i === j ? '#22140c' : '#f2dcc2'; });
-    tabs[0].onclick = () => { sel(0); showPhoto(); };
-    tabs[1].onclick = () => { sel(1); showDraw(); };
-    sel(0); showPhoto();
-  } else showDraw();
-  d.querySelector('#stPlay').onclick = () => {
-    let p = mode === 'photo' ? pic : { W: size, H: size, g: grid.slice() };
-    if (!p) { msg.textContent = 'Choose a photo first.'; return; }
-    if (p.g.filter(Boolean).length < 20) { msg.textContent = kid ? 'Draw a little more first!' : 'Paint at least 20 blocks first.'; return; }
-    const name = (d.querySelector('#stName').value || '').trim() || 'My picture';
-    const c = { id: Date.now().toString(36), name, kid, W: p.W, H: p.H, g: p.g };
-    saveCustom(c);
-    close();
-    startCustom(c);
-  };
-  makeDialog(d, kid ? 'Draw a picture' : 'Make a level', close);
+    img.onerror = () => { making = false; showToast("That photo didn't work. Try again."); };
+    img.src = url;
+  });
+  return i;
+})();
+let cameraPending = false, making = false;
+function openCamera() { cameraPending = false; camInput.click(); }
+function drawCameraIcon(cx, cy, s, body, lens) {
+  ctx.save(); ctx.translate(cx, cy);
+  ctx.fillStyle = body; rrect(-s * 0.5, -s * 0.3, s, s * 0.66, s * 0.14); ctx.fill();
+  rrect(-s * 0.18, -s * 0.42, s * 0.36, s * 0.18, s * 0.06); ctx.fill();
+  ctx.fillStyle = lens; ctx.beginPath(); ctx.arc(0, s * 0.03, s * 0.21, 0, 7); ctx.fill();
+  ctx.fillStyle = body; ctx.beginPath(); ctx.arc(0, s * 0.03, s * 0.12, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.arc(-s * 0.05, -s * 0.03, s * 0.04, 0, 7); ctx.fill();
+  ctx.fillStyle = lens; ctx.beginPath(); ctx.arc(s * 0.36, -s * 0.18, s * 0.05, 0, 7); ctx.fill();
+  ctx.restore();
 }
 
 // ---------- Owen's sticker book ----------
@@ -2047,7 +2008,7 @@ function openLibrary() {
       <div style="flex:1">
         <div style="font:28px 'Lilita One',system-ui">${kid ? "Owen's library" : 'Library'}</div>
         ${kid ? `<button id="libStickers" style="margin:8px 8px 0 0;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;background:linear-gradient(135deg,#2f9bff,#a35cff,#ff7eb6);color:#fff;font:16px 'Lilita One',system-ui;padding:10px 14px;min-height:44px">Sticker book</button>` : `<div style="margin-top:6px;font:15px 'Lilita One',system-ui;color:#ffb547">★ ${Object.values(starMap).reduce((a, b) => a + b, 0)} of ${total * 3} stars</div>`}
-        <button id="libMake" style="margin:8px 8px 0 0;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;background:#2b7d27;color:#fff;font:16px 'Lilita One',system-ui;padding:10px 14px;min-height:44px">${kid ? 'Draw a picture' : 'Make your own'}</button>
+        <button id="libMake" aria-label="Take a photo and play it" style="margin:8px 8px 0 0;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;background:#2b7d27;color:#fff;font:16px 'Lilita One',system-ui;padding:6px 14px;min-height:44px;display:inline-flex;align-items:center;gap:8px"><svg width="30" height="24" viewBox="0 0 30 24" aria-hidden="true"><rect x="1" y="5" width="28" height="18" rx="4" fill="#fff"/><rect x="10" y="1" width="10" height="6" rx="2" fill="#fff"/><circle cx="15" cy="14" r="6" fill="#2b7d27"/><circle cx="15" cy="14" r="3.4" fill="#fff"/></svg>Photo</button>
         <button id="libAssist" style="margin-top:8px;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;font:600 13px system-ui;padding:10px 12px;min-height:44px"></button>
         <div style="color:rgba(242,220,194,.72);font-size:13px;margin-top:8px">${cur === 0 ? 'Beat a level and it shows up here.' : `Tap a picture to replay it. You've beaten ${Math.min(cur, total)} of ${total}.`}</div>
       </div>
@@ -2061,7 +2022,7 @@ function openLibrary() {
   d.querySelector('#libClose').onclick = close;
   makeDialog(d, kid ? "Owen's library" : 'Library', close);
   if (kid) d.querySelector('#libStickers').onclick = () => { close(); openStickers(); };
-  d.querySelector('#libMake').onclick = () => { close(); openStudio(); };
+  d.querySelector('#libMake').onclick = () => { close(); openCamera(); };
   // your own levels first
   const grid = d.querySelector('#libGrid');
   customList().filter(c => !!c.kid === kid).forEach(c => {
@@ -2184,7 +2145,7 @@ cv.addEventListener('pointerup', () => {
   if (held) { clearTimeout(held.timer); if (!held.long) held.b.fn(); else if (held.b.release) held.b.release(); held = null; }
 });
 cv.addEventListener('touchend', () => { unlockAudio(); });
-cv.addEventListener('click', () => { unlockAudio(); fireHaptic(); });
+cv.addEventListener('click', () => { unlockAudio(); fireHaptic(); if (cameraPending) openCamera(); });
 cv.addEventListener('pointercancel', () => { hapticPending = false; if (held) { clearTimeout(held.timer); if (held.long && held.b.release) held.b.release(); held = null; } });
 cv.addEventListener('pointerdown', e => {
   unlockAudio();
@@ -2287,4 +2248,4 @@ bootLevel();
 requestAnimationFrame(frame);
 
 // test hook
-window.__cc = { openStudio, photoToPicture, saveCustom, startCustom, customList, openStickers, get winInfo() { return winInfo; }, get starMap() { return starMap; }, persist, bootLevel, get attempt() { return attempt; }, setAssist, get holdColor() { return holdColor; }, armPower, doSendHome, doDigUp, doMasterKey, get armed() { return armed; }, get coins() { return coins; }, get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
+window.__cc = { openCamera, get cameraPending() { return cameraPending; }, photoToPicture, saveCustom, startCustom, customList, openStickers, get winInfo() { return winInfo; }, get starMap() { return starMap; }, persist, bootLevel, get attempt() { return attempt; }, setAssist, get holdColor() { return holdColor; }, armPower, doSendHome, doDigUp, doMasterKey, get armed() { return armed; }, get coins() { return coins; }, get coach() { return coach; }, get tut() { return tut; }, openLibrary, get replaying() { return replaying; }, canReach: c => !!findTarget(lv, c, claimed), setKid, newGate, get gate() { return gate; }, showUpdate: () => { updateReady = true; }, get lv() { return lv; }, get slots() { return slots; }, get state() { return state; }, get ants() { return ants; }, accessible, takeTile, startLevel, update, groupOf, freeSlots, setSpeed: s => { speed = s; } };
