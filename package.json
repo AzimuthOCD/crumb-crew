@@ -1,0 +1,12 @@
+{
+  "name": "play-ants",
+  "private": true,
+  "description": "PLAY ANTS! - an ant-hauling pixel puzzle game",
+  "scripts": {
+    "test": "node tests/run.js"
+  },
+  "devDependencies": {
+    "axe-core": "4.10.2",
+    "playwright": "1.49.1"
+  }
+}
