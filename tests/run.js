@@ -210,6 +210,15 @@ const BOT = `
     check('Sticker page: tapping stickers places them and saves', n === 2 && !errors.length, `${n} placed`);
   }
 
+  // A saved level from an older version (smaller picture) must not stop the game from drawing.
+  for (const kid of [false, true]) {
+    const old = { v: 1, level: 0, replaying: false, custom: null, attempt: 1, cells: new Array(32 * 32).fill('#8a5a3c').map((c, i) => i % 7 ? c : null), hp: [], keys: [], cols: [[{ color: '#8a5a3c', total: 9 }], [], [], []], slots: [null, null, null, null, null], extraOpen: false, usedPU: {} };
+    const { p, errors } = await freshPage(browser, { kid, storage: { [kid ? 'crumbcrew.save.kid' : 'crumbcrew.save']: JSON.stringify(old) } });
+    await p.waitForTimeout(400);
+    const r = await p.evaluate(() => { const c = document.getElementById('c'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lit = 0; for (let i = 3; i < d.length; i += 400) if (d[i]) lit++; return { lit, cells: window.__cc.lv.cells.length }; });
+    check(`An old-version save is dropped and the game still draws (${kid ? 'kid' : 'adult'})`, r.lit > 1000 && r.cells !== 32 * 32 && !errors.length, errors[0] || `lit ${r.lit}`);
+  }
+
   // 9. Accessibility scan (axe) finds nothing on the game screen or in the Library.
   {
     const axePath = require.resolve('axe-core/axe.min.js');

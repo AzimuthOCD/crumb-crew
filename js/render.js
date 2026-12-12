@@ -144,10 +144,11 @@ function drawBoard() {
     boardLayer.width = cv.width; boardLayer.height = cv.height;
     const main = ctx;
     ctx = boardLayer.getContext('2d');
-    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
-    drawBoardLayer();
-    ctx = main;
-    boardKey = key;
+    try {
+      ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
+      drawBoardLayer();
+      boardKey = key;
+    } finally { ctx = main; }
   }
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(boardLayer, 0, 0); ctx.restore();
   drawBoardLive();

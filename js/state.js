@@ -345,6 +345,7 @@ function resumeFrom(snap) {
   if (snap.daily) { if (snap.daily !== todayKey()) return false; startDaily(false, snap.daily); lv.dailyTime = snap.dailyTime || 0; }
   else if (snap.custom) { const c = customById(snap.custom); if (!c) return false; startCustom(c); }
   else startLevel(snap.level, snap.replaying);
+  if (!saveFits(snap, lv)) return false;
   attempt = snap.attempt || 1;
   lv.cells = snap.cells;
   lv.keys = new Map(snap.keys);
@@ -360,11 +361,30 @@ function resumeFrom(snap) {
   galN = slotCount();
   return true;
 }
+// A save from an older version can describe a different picture (older builds made smaller
+// pictures), so only resume one that matches the level it says it's from, block for block.
+const HEX = /^#[0-9a-f]{6}$/i;
+function saveFits(snap, fresh) {
+  if (!Array.isArray(snap.cells) || snap.cells.length !== fresh.cells.length) return false;
+  if (!snap.cells.every(c => c === null || (typeof c === 'string' && HEX.test(c)))) return false;
+  if (!Array.isArray(snap.cols) || snap.cols.length !== fresh.cols.length || !Array.isArray(snap.slots)) return false;
+  const ok = t => t && typeof t.color === 'string' && HEX.test(t.color) && t.total > 0;
+  if (!snap.cols.every(c => Array.isArray(c) && c.every(ok))) return false;
+  if (!snap.slots.every(x => x === null || ok(x))) return false;
+  const n = fresh.cells.length, inGrid = k => Number.isInteger(k) && k >= 0 && k < n;
+  if (!(snap.hp || []).every(e => Array.isArray(e) && inGrid(e[0]))) return false;
+  if (!(snap.keys || []).every(e => Array.isArray(e) && inGrid(e[0]))) return false;
+  return true;
+}
+function dropSaves() { try { localStorage.removeItem('crumbcrew.save'); localStorage.removeItem('crumbcrew.save.kid'); } catch (e) { } }
 // open the mode you're in: resume the saved level if there is one, otherwise start fresh
 function bootLevel() {
   let snap = null;
   try { snap = JSON.parse(localStorage.getItem(saveKey()) || 'null'); } catch (e) { }
-  if (snap && snap.v === 1) { try { if (resumeFrom(snap)) { announce('Picked up where you left off.'); return; } } catch (e) { } }
+  if (snap && snap.v === 1) {
+    try { if (resumeFrom(snap)) { announce('Picked up where you left off.'); return; } } catch (e) { }
+    try { localStorage.removeItem(saveKey()); } catch (e) { } // it doesn't fit this version, so let it go
+  }
   startLevel(savedLevel());
 }
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persist(); });

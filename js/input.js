@@ -112,14 +112,33 @@ function makeDialog(d, label, onClose) {
 
 // ---------- loop ----------
 let last = performance.now();
+// If something ever breaks mid-frame, keep the loop alive: drop the saved level and start the
+// level fresh, and if even that keeps failing, say so with a way out instead of a blank screen.
+let frameErrs = 0, recovered = false, crashShown = false;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  update(dt);
-  render();
+  try { update(dt); render(); frameErrs = 0; }
+  catch (e) {
+    frameErrs++;
+    if (frameErrs === 1) console.error(e);
+    if (frameErrs >= 3 && !recovered) {
+      recovered = true; frameErrs = 0; dropSaves();
+      try { coach = null; startLevel(savedLevel()); } catch (e2) { console.error(e2); }
+    } else if (frameErrs >= 30 && !crashShown) { crashShown = true; showCrash(e); }
+  }
   requestAnimationFrame(frame);
 }
-bootLevel();
+function showCrash(e) {
+  const d = document.createElement('div');
+  d.setAttribute('role', 'alert');
+  d.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:#22140c;color:#f2dcc2;font:18px system-ui;text-align:center;z-index:9';
+  d.innerHTML = `<div style="font:28px 'Lilita One',system-ui">The ants got stuck</div><div>Tap below to start the level again. Your level number, stars and stickers are kept.</div><button style="font:22px 'Lilita One',system-ui;padding:14px 28px;border:0;border-radius:14px;background:#3fae4a;color:#fff;min-height:44px">Start again</button><div style="font-size:12px;opacity:.6"></div>`;
+  d.lastChild.textContent = String(e && e.message || e).slice(0, 160);
+  d.querySelector('button').onclick = () => { dropSaves(); location.replace(location.pathname + '?v=' + Date.now()); };
+  document.body.appendChild(d);
+}
+try { bootLevel(); } catch (e) { console.error(e); dropSaves(); startLevel(savedLevel()); }
 requestAnimationFrame(frame);
 
 // test hook
