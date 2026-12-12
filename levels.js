@@ -1081,11 +1081,11 @@
   function difficulty(L) {
     const tier = tierOf(L), p = Math.min(1, L / 120);
     const D = [
-      { slots: 5, disorder: 12 + 8 * p, linkP: 0.26 + 0.1 * p, locks: L < 3 ? 0 : 1 + (p > 0.35 ? 1 : 0), minC: 9 + 5 * p, maxC: 26 + 16 * p, bgTones: L < 6 ? 1 : 2, shade: L >= 10 },
-      { slots: 5, disorder: 25, linkP: 0.36 + 0.1 * p, locks: 2 + (p > 0.3 ? 1 : 0), minC: 14 + 5 * p, maxC: 36 + 9 * p, bgTones: 3, shade: true },
-      { slots: 5, disorder: 32, linkP: 0.55 + 0.1 * p, locks: 4, minC: 20 + 6 * p, maxC: 45, bgTones: 3, shade: 2 },
+      { slots: 5, disorder: 12 + 8 * p, linkP: 0.26 + 0.1 * p, locks: L < 3 ? 0 : 1 + (p > 0.35 ? 1 : 0), minC: 14 + 6 * p, maxC: 32 + 16 * p, bgTones: L < 6 ? 1 : 2, shade: L >= 10 },
+      { slots: 5, disorder: 25, linkP: 0.36 + 0.1 * p, locks: 2 + (p > 0.3 ? 1 : 0), minC: 20 + 6 * p, maxC: 44 + 14 * p, bgTones: 3, shade: true },
+      { slots: 5, disorder: 32, linkP: 0.55 + 0.1 * p, locks: 4, minC: 26 + 8 * p, maxC: 60, bgTones: 3, shade: 2 },
     ][tier];
-    D.disorder = Math.round(D.disorder); D.minC = Math.round(D.minC); D.maxC = Math.min(45, Math.round(D.maxC));
+    D.disorder = Math.round(D.disorder); D.minC = Math.round(D.minC); D.maxC = Math.min(60, Math.round(D.maxC));
     return Object.assign({ tier, name: TIERS[tier] }, D);
   }
 
@@ -1119,9 +1119,9 @@
 
   // Adult pictures are scaled up to about 30 blocks on their long side (nearest neighbor,
   // so the pixel art keeps its hard edges). Kid pictures stay small and chunky.
-  const BIG = 30;
-  function upscale(rows) {
-    const H0 = rows.length, W0 = rows[0].length, k = BIG / Math.max(W0, H0);
+  const BIG = 40, KID_BIG = 28;
+  function upscale(rows, size) {
+    const H0 = rows.length, W0 = rows[0].length, k = (size || BIG) / Math.max(W0, H0);
     if (k <= 1) return { rows, k: 1 };
     const W = Math.round(W0 * k), H = Math.round(H0 * k), out = [];
     for (let y = 0; y < H; y++) {
@@ -1137,7 +1137,7 @@
     const list = SETS[set || 'adult'];
     const spec = list[L % list.length];
     const adult = (set || 'adult') === 'adult';
-    const up = adult ? upscale(spec.design.rows) : { rows: spec.design.rows, k: 1 };
+    const up = upscale(spec.design.rows, adult ? BIG : KID_BIG);
     const rows = up.rows;
     const H = rows.length, W = rows[0].length;
     const bgf = spec.bgKey === 'camo' ? camo(W, H, rnd) : BG[spec.bgKey].fn;

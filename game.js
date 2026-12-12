@@ -224,7 +224,7 @@ function addPuzzles(lv, df, rnd) {
   const nT = df.tier === 2 ? 2 : 1;
   for (let t = 0; t < nT; t++) {
     const maxD = Math.max(...depth);
-    const lo = Math.min(maxD, df.tier === 2 ? 8 : 6), hi = lo + 6;
+    const lo = Math.min(maxD, df.tier === 2 ? 10 : 8), hi = lo + 6; // trails are at least 8 long
     const cand = [];
     for (let i = 0; i < W * H; i++) if (depth[i] >= lo && depth[i] <= hi && !taken.has(i) && !nb(i).some(n => taken.has(n))) cand.push(i);
     if (!cand.length) break;
@@ -246,7 +246,8 @@ function addPuzzles(lv, df, rnd) {
     const dist = i => Math.abs(i % W - sx) + Math.abs(((i / W) | 0) - sy);
     const dKey = dist(target);
     let placed = 0;
-    for (let tries = 0; tries < 400 && placed < 2; tries++) {
+    let decoyBlocks = 0;
+    for (let tries = 0; tries < 600 && (placed < 2 || decoyBlocks < 8) && placed < 4; tries++) {
       const seed = Math.floor(rnd() * W * H);
       if (lv.cells[seed] === null || depth[seed] < 2 || depth[seed] > 3 || taken.has(seed) || nb(seed).some(n => taken.has(n)) || dist(seed) >= dKey - 3) continue;
       const clump = [seed];
@@ -256,7 +257,7 @@ function addPuzzles(lv, df, rnd) {
         clump.push(opts[Math.floor(rnd() * opts.length)]);
       }
       for (const c of clump) { lv.cells[c] = TUN[t]; taken.add(c); }
-      placed++;
+      placed++; decoyBlocks += clump.length;
     }
   }
   // Stones: blocks that need two trips. Anything behind them stays put until both are made.
@@ -288,6 +289,21 @@ function addPuzzles(lv, df, rnd) {
     }
   }
   return tunnels;
+}
+
+// A color with fewer blocks than the smallest tile would make a 1- or 2-ant tile.
+// Fold it into the existing color it looks most like (a 2-block eye joins the nearest dark color).
+function foldTinyColors(lv, minTile, protect) {
+  const rgb = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+  for (let pass = 0; pass < 4; pass++) {
+    const count = new Map();
+    lv.cells.forEach((c, i) => { if (c !== null) count.set(c, (count.get(c) || 0) + ((lv.hp && lv.hp.get(i)) || 1)); });
+    const tiny = [...count].filter(([c, n]) => n < minTile && !(protect && protect.has(c))).map(([c]) => c);
+    const keep = [...count].filter(([, n]) => n >= minTile).map(([c]) => c);
+    if (!tiny.length || !keep.length) return;
+    const to = new Map(tiny.map(c => { const a = rgb(c); let best = keep[0], bd = 1e9; for (const k of keep) { const b = rgb(k), d = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2; if (d < bd) { bd = d; best = k; } } return [c, best]; }));
+    lv.cells = lv.cells.map(c => (c !== null && to.has(c)) ? to.get(c) : c);
+  }
 }
 
 // ---------- solvability check ----------
@@ -355,12 +371,14 @@ function buildLevel(L, pic) {
 
   // Hard and Super hard puzzles: tunnels to buried keys, and trick blocks.
   const tunnels = df && df.tier >= 1 ? addPuzzles(lv, df, rnd) : [];
+  const MINT = pic ? 20 : kid ? 6 : 8; // the smallest tile allowed
+  foldTinyColors(lv, MINT, new Set(tunnels.map(t => t.color)));
   lv.total = lv.cells.filter(c => c !== null).length;
   lv.remaining = lv.total;
 
   // Peel the picture in a playable order to decide the tile sequence.
   const sim = { W, H, EW, EH, start: lv.start, cells: lv.cells.slice(), hp: new Map(lv.hp) };
-  const minC = easy ? 60 : kid ? 4 : df.minC, maxC = easy ? 140 : kid ? Math.min(16, 8 + Math.floor(L / 8)) : df.maxC;
+  const minC = easy ? 60 : kid ? 10 : df.minC, maxC = easy ? 140 : kid ? Math.min(24, 14 + Math.floor(L / 8)) : df.maxC;
   const chunks = [];
   let left = tripsLeft(sim);
   // Tunnels are dug first, in order from the edge in, so each one is a single front-row tile.
@@ -393,6 +411,19 @@ function buildLevel(L, pic) {
     if (prevChunk && prevChunk.color === color && prevChunk.total + removed.length <= Math.max(45, maxC)) {
       prevChunk.total += removed.length; prevChunk.cells.push(...removed);
     } else chunks.push({ color, total: removed.length, cells: removed });
+  }
+
+  // No tiny tiles: a short leftover joins the next tile of its color (or the previous one).
+  for (let i = chunks.length - 1; i >= 0; i--) {
+    const ch = chunks[i];
+    if (ch.total >= MINT || (ch.tunnel && ch.total >= 6)) continue;
+    let j = -1;
+    for (let k = i + 1; k < chunks.length && j < 0; k++) if (chunks[k].color === ch.color && !chunks[k].tunnel) j = k;
+    for (let k = i - 1; k >= 0 && j < 0; k--) if (chunks[k].color === ch.color && !chunks[k].tunnel) j = k;
+    for (let k = 0; k < chunks.length && j < 0; k++) if (k !== i && chunks[k].color === ch.color) j = k; // last resort: the trail's own tile
+    if (j < 0) continue;
+    chunks[j].total += ch.total; chunks[j].cells.push(...ch.cells);
+    chunks.splice(i, 1);
   }
 
   // Adult levels: scramble the order so the front of the tray isn't always what's reachable.
@@ -593,7 +624,7 @@ function doSendHome(i) {
   if (sl.gid) for (const o of slots) if (o && o !== sl && o.gid === sl.gid) o.gid = 0; // the partner carries on alone
   let ci = 0;
   for (let c = 1; c < 4; c++) if (lv.cols[c].length < lv.cols[ci].length) ci = c;
-  lv.cols[ci].unshift({ id: tileId++, color: sl.color, total: sl.total - sl.sent, gid: 0, lock: null, col: ci, ry: -1 });
+  returnToTray(sl.color, sl.total - sl.sent, ci);
   const p = slotPos(i);
   fx.push({ kind: 'pop', x: p.x + SLOT.s / 2, y: p.y + SLOT.s / 2, color: sl.color, t: 0, life: 0.45 });
   slots[i] = null;
@@ -880,6 +911,12 @@ function unlock(key, fromCell) {
 }
 
 // Kid mode never shows a lose screen: stuck crews walk back to the tray instead.
+function returnToTray(color, n, ci) {
+  if (n <= 0) return;
+  const mate = lv.cols.flat().find(t => !t.lock && !t.gid && t.color === color);
+  if (mate) { mate.total += n; mate.shake = 0.35; return; }
+  lv.cols[ci].unshift({ id: tileId++, color, total: n, gid: 0, lock: null, col: ci, ry: -1 });
+}
 function rescue() {
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i];
@@ -887,7 +924,7 @@ function rescue() {
     if (s.gid) for (const o of slots) if (o && o !== s && o.gid === s.gid) o.gid = 0; // partner may clear alone now
     let ci = 0;
     for (let c = 1; c < 4; c++) if (lv.cols[c].length < lv.cols[ci].length) ci = c;
-    lv.cols[ci].unshift({ id: tileId++, color: s.color, total: s.total - s.sent, gid: 0, lock: null, col: ci, ry: -1 });
+    returnToTray(s.color, s.total - s.sent, ci);
     const p = slotPos(i);
     fx.push({ kind: 'pop', x: p.x + SLOT.s / 2, y: p.y + SLOT.s / 2, color: s.color, t: 0, life: 0.45 });
     slots[i] = null;
