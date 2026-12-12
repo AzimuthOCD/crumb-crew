@@ -1,7 +1,6 @@
 name: Tests
+# Pushes to main are tested in deploy.yml (tests gate the deploy); this covers pull requests.
 on:
-  push:
-    branches: [main]
   pull_request:
 jobs:
   test:
