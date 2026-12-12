@@ -136,10 +136,27 @@ function drawAnt(a) {
 
 // The frame, blocks and stones only change when a crew digs, so they're drawn into a saved layer
 // and copied each frame, instead of redrawing up to 3,600 blocks 60 times a second.
-let boardLayer = null, boardKey = '';
+// Some phones (Safari, low on canvas memory) can hand back a layer that never shows up on
+// screen. Each time the layer is rebuilt we check one pixel, and if it didn't arrive we
+// go back to drawing the board directly every frame.
+let boardLayer = null, boardKey = '', layerOff = false;
+function layerArrived() {
+  try {
+    const x = Math.floor(cv.width / 2), y = Math.floor((oy + (lv.by + 20) * scale) * dpr);
+    const a = boardLayer.getContext('2d').getImageData(x, y, 1, 1).data, b = ctx.getImageData(x, y, 1, 1).data;
+    return a[3] > 0 && Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < 24;
+  } catch (e) { return true; } // can't read pixels here, so trust it
+}
 function drawBoard() {
+  if (layerOff) {
+    ctx.save(); drawBoardLayer(); ctx.restore();
+    drawBoardLive();
+    return;
+  }
   const key = [lv.id, lv.version || 0, cv.width, cv.height, scale, ox, oy].join('|');
+  let fresh = false;
   if (!boardLayer || boardKey !== key) {
+    fresh = true;
     if (!boardLayer) boardLayer = document.createElement('canvas');
     boardLayer.width = cv.width; boardLayer.height = cv.height;
     const main = ctx;
@@ -150,7 +167,10 @@ function drawBoard() {
       boardKey = key;
     } finally { ctx = main; }
   }
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(boardLayer, 0, 0); ctx.restore();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(boardLayer, 0, 0);
+  if (fresh && !layerArrived()) { layerOff = true; boardLayer.width = boardLayer.height = 0; boardLayer = null; }
+  ctx.restore();
+  if (layerOff) { ctx.save(); drawBoardLayer(); ctx.restore(); }
   drawBoardLive();
 }
 function drawBackground() {
@@ -951,7 +971,9 @@ function drawGate() {
 function render() {
   buttons = [];
   if (armed) button(-2000, -2000, 5000, 5000, () => { armed = null; });
+  // wipe the whole screen first, so nothing can ever leave trails behind
   ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1; ctx.fillStyle = UI.soilDeep; ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
   drawBoard(); // background + picture, from the saved layer
   drawHeader();

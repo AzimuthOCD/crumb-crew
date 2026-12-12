@@ -162,7 +162,7 @@ function openStickers() {
     savePage(); drawPage(); pop(true, 0.8);
   };
   drawPage();
-  const close = () => { d.remove(); libraryOpen = false; cv.focus(); };
+  const close = () => { d.querySelectorAll('canvas').forEach(c => { c.width = c.height = 0; }); d.remove(); libraryOpen = false; cv.focus(); };
   d.querySelector('#stkClose').onclick = close;
   makeDialog(d, "Owen's stickers", close);
 }
@@ -193,7 +193,7 @@ function openLibrary() {
       <div id="libGrid" style="width:min(420px,100%);margin:0 auto;box-sizing:border-box;padding:6px 16px calc(24px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:max-content;gap:12px"></div>
     </div>`;
   document.body.appendChild(d);
-  const close = () => { d.remove(); libraryOpen = false; cv.focus(); };
+  const close = () => { d.querySelectorAll('canvas').forEach(c => { c.width = c.height = 0; }); d.remove(); libraryOpen = false; cv.focus(); };
   d.querySelector('#libClose').onclick = close;
   makeDialog(d, kid ? "Owen's library" : 'Library', close);
   if (kid) d.querySelector('#libStickers').onclick = () => { close(); openStickers(); };
