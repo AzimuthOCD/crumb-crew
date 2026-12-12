@@ -5,7 +5,7 @@ const GAME_FILES = ['js/levelgen.js', 'js/state.js', 'js/render.js', 'js/screens
 // Loaded in order after levels.js: levelgen, state, render, screens, input (they share one global scope).
 
 const cv = document.getElementById('c');
-const ctx = cv.getContext('2d');
+let ctx = cv.getContext('2d'); // swapped briefly while the board layer is drawn
 const VW = 400, VH = 820;
 let scale = 1, ox = 0, oy = 0, dpr = 1;
 
@@ -360,13 +360,14 @@ function makeSolvable(lv) {
 }
 
 // ---------- level generation ----------
-let tileId = 1;
+let tileId = 1, levelSeq = 0;
 function buildLevel(L, pic) {
   const rnd = mulberry32(L * 7919 + 13 + (kid ? 777777 : 0));
   const a = pic || window.CC_LEVELS.makeLevel(L, rnd, kid ? 'kid' : 'adult');
   const W = a.W, H = a.H, EW = W + 2, EH = H + 2;
   const cs = BOARD.size / Math.max(EW, EH);
   const lv = {
+    id: ++levelSeq, version: 0,
     L, name: a.name, title: a.title, W, H, EW, EH, cs,
     bx: BOARD.x + (BOARD.size - EW * cs) / 2, by: BOARD.y + (BOARD.size - EH * cs) / 2,
     start: (EH - 1) * EW + (EW >> 1),

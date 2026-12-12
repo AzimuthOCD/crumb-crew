@@ -134,7 +134,36 @@ function drawAnt(a) {
   ctx.restore();
 }
 
+// The frame, blocks and stones only change when a crew digs, so they're drawn into a saved layer
+// and copied each frame, instead of redrawing up to 3,600 blocks 60 times a second.
+let boardLayer = null, boardKey = '';
 function drawBoard() {
+  const key = [lv.id, lv.version || 0, cv.width, cv.height, scale, ox, oy].join('|');
+  if (!boardLayer || boardKey !== key) {
+    if (!boardLayer) boardLayer = document.createElement('canvas');
+    boardLayer.width = cv.width; boardLayer.height = cv.height;
+    const main = ctx;
+    ctx = boardLayer.getContext('2d');
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
+    drawBoardLayer();
+    ctx = main;
+    boardKey = key;
+  }
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(boardLayer, 0, 0); ctx.restore();
+  drawBoardLive();
+}
+function drawBackground() {
+  // soil, darkening with depth, edge to edge
+  const bg = ctx.createLinearGradient(0, 0, 0, VH);
+  bg.addColorStop(0, UI.soil); bg.addColorStop(0.55, '#2a1b13'); bg.addColorStop(1, UI.soilDeep);
+  ctx.fillStyle = bg;
+  ctx.fillRect(-ox / scale, -oy / scale, cv.width / dpr / scale, cv.height / dpr / scale);
+  // pebbles and grit
+  ctx.fillStyle = 'rgba(242,220,194,.035)';
+  for (let i = 0; i < 70; i++) ctx.fillRect((i * 97) % VW, (i * 173) % VH, 2 + (i % 3), 2 + (i % 2));
+}
+function drawBoardLayer() {
+  drawBackground();
   const { cs, W, H, bx, by, EW, EH } = lv;
   const fw = EW * cs, fh = EH * cs;
   // frame
@@ -168,6 +197,10 @@ function drawBoard() {
     ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
     if (hp === 1) { ctx.beginPath(); ctx.moveTo(x + cs * 0.2, y + cs * 0.15); ctx.lineTo(x + cs * 0.5, y + cs * 0.5); ctx.lineTo(x + cs * 0.35, y + cs * 0.85); ctx.moveTo(x + cs * 0.5, y + cs * 0.5); ctx.lineTo(x + cs * 0.85, y + cs * 0.4); ctx.stroke(); }
   }
+}
+function drawBoardLive() {
+  const { cs, W, H, bx, by, EW, EH } = lv;
+  const fw = EW * cs, fh = EH * cs;
   if (holdColor) {
     ctx.fillStyle = 'rgba(15,9,6,.68)';
     ctx.fillRect(bx + cs, by + cs, W * cs, H * cs);
@@ -857,16 +890,8 @@ function render() {
   if (armed) button(-2000, -2000, 5000, 5000, () => { armed = null; });
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
-  // soil, darkening with depth, edge to edge
-  const bg = ctx.createLinearGradient(0, 0, 0, VH);
-  bg.addColorStop(0, UI.soil); bg.addColorStop(0.55, '#2a1b13'); bg.addColorStop(1, UI.soilDeep);
-  ctx.fillStyle = bg;
-  ctx.fillRect(-ox / scale, -oy / scale, cv.width / dpr / scale, cv.height / dpr / scale);
-  // pebbles and grit
-  ctx.fillStyle = 'rgba(242,220,194,.035)';
-  for (let i = 0; i < 70; i++) ctx.fillRect((i * 97) % VW, (i * 173) % VH, 2 + (i % 3), 2 + (i % 2));
+  drawBoard(); // background + picture, from the saved layer
   drawHeader();
-  drawBoard();
   drawGallery();
   drawHole();
   drawSlots();

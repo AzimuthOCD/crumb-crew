@@ -245,7 +245,14 @@ function restartCurrent() { if (lv && lv.customId && customById(lv.customId)) st
 // ---------- your own levels ----------
 function customList() { return loadJSON('crumbcrew.custom', []); }
 function customById(id) { return customList().find(c => c.id === id) || null; }
-function saveCustom(c) { const all = customList().filter(x => x.id !== c.id); all.unshift(c); saveJSON('crumbcrew.custom', all); }
+const MAX_PHOTOS = 30; // per mode; each photo level takes about 30 KB of storage
+function saveCustom(c) {
+  let all = customList().filter(x => x.id !== c.id);
+  all.unshift(c);
+  const mine = all.filter(x => !!x.kid === !!c.kid);
+  if (mine.length > MAX_PHOTOS) { const drop = new Set(mine.slice(MAX_PHOTOS).map(x => x.id)); all = all.filter(x => !drop.has(x.id)); }
+  saveJSON('crumbcrew.custom', all);
+}
 function deleteCustom(id) { saveJSON('crumbcrew.custom', customList().filter(x => x.id !== id)); }
 function startCustom(c, retry) {
   attempt = retry ? attempt + 1 : 1;
@@ -282,6 +289,7 @@ function resumeFrom(snap) {
   lv.cells = snap.cells;
   lv.keys = new Map(snap.keys);
   lv.hp = new Map(snap.hp || []);
+  lv.version = (lv.version || 0) + 1;
   lv.remaining = lv.cells.filter(c => c !== null).length;
   lv.cols = snap.cols.map((c, ci) => c.map((t, i) => ({ id: tileId++, color: t.color, total: t.total, gid: t.gid, lock: t.lock, col: ci, ry: i })));
   slots = new Array(SLOT.n).fill(null);
@@ -588,6 +596,7 @@ function update(dt) {
         a.carry = true;
         pop();
         a.slot.done++; // the tile counts the trip the moment it's made
+        lv.version = (lv.version || 0) + 1;
         if (digCell(lv, a.target)) {
           lv.remaining--;
           if (lv.keys.has(a.target)) { unlock(lv.keys.get(a.target), a.target); lv.keys.delete(a.target); }
