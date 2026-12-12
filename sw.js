@@ -1,8 +1,8 @@
 // PLAY ANTS! offline support.
 // Game files: network first (so updates land right away), falling back to the saved copy when offline.
 // Fonts: saved copy first, since they never change.
-const CACHE = 'playants-v1';
-const CORE = ['./', 'index.html', 'levels.js', 'game.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-32.png'];
+const CACHE = 'playants-v2';
+const CORE = ['./', 'index.html', 'levels.js', 'js/levelgen.js', 'js/state.js', 'js/render.js', 'js/screens.js', 'js/input.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-32.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
