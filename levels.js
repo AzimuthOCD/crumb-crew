@@ -1117,8 +1117,8 @@
     }
   }
 
-  // Adult pictures are scaled up to about 30 blocks on their long side (nearest neighbor,
-  // so the pixel art keeps its hard edges). Kid pictures stay small and chunky.
+  // Pictures are scaled up (nearest neighbor, so the pixel art keeps its hard edges):
+  // adult designs to 40 blocks on their long side, kid designs to 28.
   const BIG = 40, KID_BIG = 28;
   function upscale(rows, size) {
     const H0 = rows.length, W0 = rows[0].length, k = (size || BIG) / Math.max(W0, H0);

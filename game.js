@@ -224,7 +224,8 @@ function addPuzzles(lv, df, rnd) {
   const nT = df.tier === 2 ? 2 : 1;
   for (let t = 0; t < nT; t++) {
     const maxD = Math.max(...depth);
-    const lo = Math.min(maxD, df.tier === 2 ? 10 : 8), hi = lo + 6; // trails are at least 8 long
+    if (maxD < 6) break; // too shallow for a real tunnel
+    const lo = Math.min(maxD, df.tier === 2 ? 10 : 8), hi = lo + 6; // 8 to 14 deep (10 to 16 on Super hard), shorter only in shallow pictures
     const cand = [];
     for (let i = 0; i < W * H; i++) if (depth[i] >= lo && depth[i] <= hi && !taken.has(i) && !nb(i).some(n => taken.has(n))) cand.push(i);
     if (!cand.length) break;
@@ -237,7 +238,7 @@ function addPuzzles(lv, df, rnd) {
       cur = next[Math.floor(rnd() * next.length)];
       path.push(cur);
     }
-    if (depth[cur] !== 1) continue;
+    if (depth[cur] !== 1 || path.length < 8) continue; // trails are at least 8 blocks
     for (const c of path) { lv.cells[c] = TUN[t]; taken.add(c); }
     tunnels.push({ color: TUN[t], target, len: path.length });
     // Decoys: small patches of the trail's color, buried 2-3 blocks deep and nearer the nest than the key.
@@ -246,7 +247,7 @@ function addPuzzles(lv, df, rnd) {
     const dist = i => Math.abs(i % W - sx) + Math.abs(((i / W) | 0) - sy);
     const dKey = dist(target);
     let placed = 0;
-    let decoyBlocks = 0;
+    let decoyBlocks = 0; const decoyWas = new Map();
     for (let tries = 0; tries < 600 && (placed < 2 || decoyBlocks < 8) && placed < 4; tries++) {
       const seed = Math.floor(rnd() * W * H);
       if (lv.cells[seed] === null || depth[seed] < 2 || depth[seed] > 3 || taken.has(seed) || nb(seed).some(n => taken.has(n)) || dist(seed) >= dKey - 3) continue;
@@ -256,9 +257,11 @@ function addPuzzles(lv, df, rnd) {
         if (!opts.length) break;
         clump.push(opts[Math.floor(rnd() * opts.length)]);
       }
-      for (const c of clump) { lv.cells[c] = TUN[t]; taken.add(c); }
+      for (const c of clump) { decoyWas.set(c, lv.cells[c]); lv.cells[c] = TUN[t]; taken.add(c); }
       placed++; decoyBlocks += clump.length;
     }
+    // too few decoy blocks for a proper tile: put them back the way they were
+    if (decoyBlocks < 8) for (const [c, was] of decoyWas) { lv.cells[c] = was; taken.delete(c); }
   }
   // Stones: blocks that need two trips. Anything behind them stays put until both are made.
   const nStones = Math.round(W * H * (df.tier === 2 ? 0.045 : 0.02));
@@ -285,7 +288,7 @@ function addPuzzles(lv, df, rnd) {
     for (let k = 0; k < want && spots.length; k++) {
       const i = spots.splice(Math.floor(rnd() * spots.length), 1)[0];
       if (nb(i).some(n => lv.cells[n] === trick)) continue;
-      lv.cells[i] = trick; lv.trickCount++;
+      lv.cells[i] = trick; lv.trickCount++; lv.trickColor = trick;
     }
   }
   return tunnels;
@@ -299,7 +302,7 @@ function foldTinyColors(lv, minTile, protect) {
     const count = new Map();
     lv.cells.forEach((c, i) => { if (c !== null) count.set(c, (count.get(c) || 0) + ((lv.hp && lv.hp.get(i)) || 1)); });
     const tiny = [...count].filter(([c, n]) => n < minTile && !(protect && protect.has(c))).map(([c]) => c);
-    const keep = [...count].filter(([, n]) => n >= minTile).map(([c]) => c);
+    const keep = [...count].filter(([c, n]) => n >= minTile && !(protect && protect.has(c))).map(([c]) => c);
     if (!tiny.length || !keep.length) return;
     const to = new Map(tiny.map(c => { const a = rgb(c); let best = keep[0], bd = 1e9; for (const k of keep) { const b = rgb(k), d = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2; if (d < bd) { bd = d; best = k; } } return [c, best]; }));
     lv.cells = lv.cells.map(c => (c !== null && to.has(c)) ? to.get(c) : c);
@@ -372,7 +375,8 @@ function buildLevel(L, pic) {
   // Hard and Super hard puzzles: tunnels to buried keys, and trick blocks.
   const tunnels = df && df.tier >= 1 ? addPuzzles(lv, df, rnd) : [];
   const MINT = pic ? 20 : kid ? 6 : 8; // the smallest tile allowed
-  foldTinyColors(lv, MINT, new Set(tunnels.map(t => t.color)));
+  foldTinyColors(lv, MINT, new Set(tunnels.map(t => t.color).concat(lv.trickColor ? [lv.trickColor] : [])));
+  if (lv.trickColor) lv.trickCount = lv.cells.filter(c => c === lv.trickColor).length;
   lv.total = lv.cells.filter(c => c !== null).length;
   lv.remaining = lv.total;
 
@@ -416,11 +420,11 @@ function buildLevel(L, pic) {
   // No tiny tiles: a short leftover joins the next tile of its color (or the previous one).
   for (let i = chunks.length - 1; i >= 0; i--) {
     const ch = chunks[i];
-    if (ch.total >= MINT || (ch.tunnel && ch.total >= 6)) continue;
+    if (ch.total >= MINT || ch.tunnel) continue;
+    // earlier tile first: tiles in between were planned on these blocks already being gone
     let j = -1;
-    for (let k = i + 1; k < chunks.length && j < 0; k++) if (chunks[k].color === ch.color && !chunks[k].tunnel) j = k;
     for (let k = i - 1; k >= 0 && j < 0; k--) if (chunks[k].color === ch.color && !chunks[k].tunnel) j = k;
-    for (let k = 0; k < chunks.length && j < 0; k++) if (k !== i && chunks[k].color === ch.color) j = k; // last resort: the trail's own tile
+    for (let k = i + 1; k < chunks.length && j < 0; k++) if (chunks[k].color === ch.color && !chunks[k].tunnel) j = k;
     if (j < 0) continue;
     chunks[j].total += ch.total; chunks[j].cells.push(...ch.cells);
     chunks.splice(i, 1);
@@ -913,7 +917,8 @@ function unlock(key, fromCell) {
 // Kid mode never shows a lose screen: stuck crews walk back to the tray instead.
 function returnToTray(color, n, ci) {
   if (n <= 0) return;
-  const mate = lv.cols.flat().find(t => !t.lock && !t.gid && t.color === color);
+  // join a matching tile only if it's in the front row and free to take; never one that's buried
+  const mate = lv.cols.map(c => c[0]).find(t => t && !t.lock && !t.gid && t.color === color);
   if (mate) { mate.total += n; mate.shake = 0.35; return; }
   lv.cols[ci].unshift({ id: tileId++, color, total: n, gid: 0, lock: null, col: ci, ry: -1 });
 }
