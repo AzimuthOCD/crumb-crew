@@ -173,6 +173,14 @@ function drawBoardLayer() {
   rrect(bx - 6, by - 6, fw + 12, fh + 12, 22); ctx.fill();
   ctx.fillStyle = UI.nook;
   rrect(bx + cs * 0.5, by + cs * 0.5, fw - cs, fh - cs, 10); ctx.fill();
+  // the picture underneath, showing through wherever the ants have hauled blocks away
+  if (lv.hidden) {
+    const hp = lv.hidden, aw = W * cs, ah = H * cs, k = Math.max(aw / hp.W, ah / hp.H);
+    const ox2 = bx + cs + (aw - hp.W * k) / 2, oy2 = by + cs + (ah - hp.H * k) / 2;
+    ctx.save(); ctx.beginPath(); ctx.rect(bx + cs, by + cs, aw, ah); ctx.clip();
+    for (let i = 0; i < hp.g.length; i++) { const c = hp.g[i]; if (!c) continue; ctx.fillStyle = c; ctx.fillRect(ox2 + (i % hp.W) * k, oy2 + Math.floor(i / hp.W) * k, k + 0.6, k + 0.6); }
+    ctx.restore();
+  }
   // grain on the frame
   ctx.fillStyle = 'rgba(0,0,0,.14)';
   for (let i = 0; i < 40; i++) {
@@ -315,7 +323,8 @@ function drawSlots() {
     const y = lerp(s.fromY - SLOT.s / 2, p.y, t) - Math.sin(t * Math.PI) * 40;
     ctx.save();
     ctx.translate(x + SLOT.s / 2, y + SLOT.s / 2);
-    ctx.scale(sc, sc);
+    const bounce = s.land > 0 && !reduceMotion ? 1 + 0.14 * Math.sin((1 - s.land) * Math.PI) : 1;
+    ctx.scale(sc * bounce, sc * bounce);
     const left = s.total - s.sent; // counts down as each ant heads out
     const waiting = s.gid && left === 0 && s.leave === 0;
     const stuck = s.blocked && s.sent < s.total;
@@ -518,7 +527,7 @@ function drawHeader() {
   ctx.textBaseline = 'middle';
   ctx.font = `24px ${DISPLAY}`;
   ctx.fillStyle = UI.bone;
-  const titleText = lv.customId ? 'My level' : replaying ? `Replay level ${level % total + 1}` : `Level ${level % total + 1}`;
+  const titleText = lv.daily ? 'Daily puzzle' : lv.customId ? 'My level' : replaying ? `Replay level ${level % total + 1}` : `Level ${level % total + 1}`;
   ctx.font = `${replaying ? 20 : 24}px ${DISPLAY}`;
   const tw = Math.min(150, ctx.measureText(titleText).width);
   ctx.fillText(titleText, VW / 2 - 7, 24, 150);
@@ -735,7 +744,56 @@ function drawIntro() {
   ctx.restore();
 }
 
+function drawIdleAnts() {
+  const t = performance.now() / 1000;
+  for (const a of idleAnts) {
+    const dance = state === 'win' && !reduceMotion;
+    const saved = { y: a.y, ang: a.ang };
+    if (dance) { a.y = saved.y - Math.abs(Math.sin(t * 8 + a.step)) * 6; a.ang = t * 4 + a.step; }
+    else if (a.wave > 0) a.ang = -Math.PI / 2 + Math.sin(a.wave * 18) * 0.5;
+    drawAnt(a);
+    a.y = saved.y; a.ang = saved.ang;
+    if (state === 'play' || state === 'win') button(a.x - 16, a.y - 16, 32, 32, () => waveAnt(a));
+  }
+}
+function drawRush() {
+  if (kid && !rushT) return;
+  const x = SLOT.x0 + 4, y = SLOT.y - 30;
+  if (rushT > 0) {
+    const pulse = reduceMotion ? 1 : 1 + Math.sin(performance.now() / 90) * 0.06;
+    ctx.save(); ctx.translate(x + 34, y + 10); ctx.scale(pulse, pulse);
+    ctx.fillStyle = UI.amber; rrect(-34, -11, 68, 22, 11); ctx.fill();
+    ctx.fillStyle = UI.ink; ctx.font = `14px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Rush!', 0, 0.5);
+    ctx.restore(); return;
+  }
+  const live = performance.now() - rushLast < RUSH_WINDOW ? rushN : 0;
+  if (!live) return;
+  for (let i = 0; i < 3; i++) { ctx.fillStyle = i < live ? UI.amber : 'rgba(242,220,194,.2)'; ctx.beginPath(); ctx.arc(x + 8 + i * 14, y + 10, 5, 0, 7); ctx.fill(); }
+}
+
+function drawParts() {
+  for (const p of parts) {
+    ctx.globalAlpha = 1 - p.t / p.life; ctx.fillStyle = p.color;
+    if (p.heart) { ctx.font = `${p.size + 4}px ${TEXT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('\u2665', p.x, p.y); }
+    else ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawUndo() {
+  if (!canUndo()) return;
+  const w = 84, h = 32, x = VW - w - 14, y = SLOT.y - h - 18;
+  ctx.fillStyle = UI.soilDeep; rrect(x, y + 3, w, h, 16); ctx.fill();
+  ctx.fillStyle = UI.bone; rrect(x, y, w, h, 16); ctx.fill();
+  ctx.strokeStyle = UI.ink; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(x + 22, y + 17, 7, Math.PI * 1.1, Math.PI * 0.55, true); ctx.stroke();
+  ctx.fillStyle = UI.ink; ctx.beginPath(); ctx.moveTo(x + 11, y + 10); ctx.lineTo(x + 18, y + 11); ctx.lineTo(x + 13, y + 17); ctx.closePath(); ctx.fill();
+  ctx.font = `15px ${DISPLAY}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('Undo', x + 52, y + 17);
+  button(x - 6, y - 6, w + 12, h + 12, doUndo);
+}
+
 function drawFx() {
+  drawParts();
   for (const f of fx) {
     const t = f.t / f.life;
     ctx.save();
@@ -783,16 +841,17 @@ function drawOverlay() {
   ctx.fillStyle = 'rgba(15,9,6,.62)';
   ctx.fillRect(-ox / scale, -oy / scale, cv.width / dpr / scale, cv.height / dpr / scale);
   const win = state === 'win';
-  const title = win ? (kid ? 'Great job, Owen!' : 'Picture hauled') : (kid ? 'Oops, stuck!' : 'Colony jammed');
-  const body = win && lv.customId ? (kid ? `${lv.title} is all hauled away!` : `${lv.title} is all hauled away. Your own levels don't earn coins.`) : win && replaying ? `${lv.title} is all hauled away. Replays don't earn coins.` : win ? (earned ? `${lv.title} is all hauled away. You earned ${earned} coins and have ${coins}.` : `${lv.title} is all hauled away.`) : (kid ? 'Let\'s try that one again.' : 'Every slot is waiting on a color no crew can reach yet.' + (!extraOpen && coins < EXTRA_PRICE ? ` The extra slot costs ${EXTRA_PRICE} coins and you have ${coins}.` : ''));
+  const title = win ? (kid ? 'Great job, Owen!' : lv.daily ? 'Daily done!' : 'Picture hauled') : (kid ? 'Oops, stuck!' : 'Colony jammed');
+  const dd = win && winInfo && winInfo.daily;
+  const body = dd ? `Done in ${fmtTime(dd.secs)}.${dd.first ? ` +${dd.bonus} coins.` : ' Already counted today.'}${dd.streak > 1 ? ` ${dd.streak}-day streak!` : ''}` : win && lv.customId ? (kid ? `${lv.title} is all hauled away!` : `${lv.title} is all hauled away. Your own levels don't earn coins.`) : win && replaying ? `${lv.title} is all hauled away. Replays don't earn coins.` : win ? (earned ? `${lv.title} is all hauled away. You earned ${earned} coins and have ${coins}.` : `${lv.title} is all hauled away.`) : (kid ? 'Let\'s try that one again.' : 'Every slot is waiting on a color no crew can reach yet.' + (!extraOpen && coins < EXTRA_PRICE ? ` The extra slot costs ${EXTRA_PRICE} coins and you have ${coins}.` : ''));
   const fullBody = win && libHint ? body + ' Beaten levels go to your Library: tap the level title to open it.' : body;
   const nBtn = win ? (replaying ? 2 : 1) : 1 + (!extraOpen && coins >= EXTRA_PRICE ? 1 : 0) + (!kid && !usedPU.home && coins >= 25 ? 1 : 0);
   const w = 312, x = (VW - w) / 2;
   ctx.font = `500 15px ${TEXT}`;
   const lines = wrapText(fullBody, w - 56);
   // extra room on a win: three stars, or Owen's new sticker
-  const head = win && winInfo ? (winInfo.sticker ? 150 : 52) : 0;
-  const starNote = win && winInfo && !winInfo.sticker ? (winInfo.stars === 3 ? (winInfo.bonus ? `Perfect! First try with no power-ups: +${winInfo.bonus} bonus coins.` : 'Perfect: first try, no power-ups.') : `For 3 stars: ${[winInfo.usedAny && 'no power-ups', !winInfo.firstTry && 'win on the first try'].filter(Boolean).join(' and ')}.`) : '';
+  const head = win && winInfo ? (winInfo.sticker ? 150 : winInfo.stars ? 52 : 0) : 0;
+  const starNote = win && winInfo && winInfo.stars ? (winInfo.stars === 3 ? (winInfo.bonus ? `Perfect! First try with no power-ups: +${winInfo.bonus} bonus coins.` : 'Perfect: first try, no power-ups.') : `For 3 stars: ${[winInfo.usedAny && 'no power-ups', !winInfo.firstTry && 'win on the first try'].filter(Boolean).join(' and ')}.`) : '';
   const noteLines = starNote ? wrapText(starNote, w - 56) : [];
   const h = head + 84 + (lines.length + noteLines.length) * 21 + 18 + nBtn * 64 + (kid && win && winInfo && !replaying ? 64 : 0);
   const y = Math.max(90, 236 - head / 2);
@@ -824,7 +883,10 @@ function drawOverlay() {
     panelActions.push(fn);
     by += 64;
   };
-  if (win && replaying) {
+  if (dd) {
+    big('Share', UI.amber, () => shareDaily(dd), true);
+    big(`Back to level ${savedLevel() % window.CC_LEVELS.count('adult') + 1}`, '#5dbb4c', () => startLevel(savedLevel()));
+  } else if (win && replaying) {
     const cur = savedLevel();
     big(`Back to level ${cur % window.CC_LEVELS.count(kid ? 'kid' : 'adult') + 1}`, '#5dbb4c', () => startLevel(cur));
     big('Open library', '#2f6fd0', openLibrary);
@@ -897,8 +959,11 @@ function render() {
   drawSlots();
   drawTray();
   drawPowerBar();
+  drawIdleAnts();
+  drawRush();
   for (const a of ants) drawAnt(a);
   drawFx();
+  drawUndo();
   drawIntro();
   drawKeyHint();
   drawTutorial();

@@ -15,3 +15,16 @@ A little ant-hauling puzzle. Tap a numbered tile to send a crew of that color ou
 200 levels: Glocks, the Stealth Arms Platypus, an agent platypus, VMI, range gear, mental health, and azimuth/compass designs, each in several color and background variants. Designs live in `levels.js`.
 
 Plain HTML + canvas, no build step. Open `index.html` or visit the GitHub Pages site.
+
+## Playing
+- Tap a tile to send its crew; hold a tile to preview exactly which blocks it will dig. Undo a tap in the moment before the first ant leaves.
+- Swipe a slot tile down to send it home (25 coins). Clear 3 tiles in quick succession for a Rush.
+- As the colony hauls, another picture shows through underneath (your own photos if you have any).
+- Tap an ant by the nest to say hi. Owen can stick his stickers on a page in his sticker book.
+- Daily puzzle (Library): one Hard puzzle a day, timed, 25 coins and a streak.
+
+## Code
+`levels.js` (picture designs), then `js/levelgen.js`, `js/state.js`, `js/render.js`, `js/screens.js`, `js/input.js`, loaded in that order. `sw.js` makes it work offline.
+
+## Tests
+`npm install && npx playwright install chromium && npm test`. GitHub Actions runs the same suite on every push.

@@ -110,6 +110,9 @@ function openStickers() {
       <div style="font:30px 'Lilita One',system-ui">Owen's stickers</div>
       <div style="color:rgba(242,220,194,.72);font-size:14px;margin-top:2px">${got === 1 ? '1 sticker' : got + ' stickers'} collected. Finish a picture to get its sticker!</div>
     </div>
+    <div id="stkPage" role="region" aria-label="Sticker page: tap a sticker below to stick it here, drag to move, drag off to take it back" style="position:relative;width:min(388px,calc(100% - 32px));height:210px;margin:4px auto 8px;background:#f6ecd9;border-radius:18px;box-shadow:inset 0 0 0 3px #e2d2b4;overflow:hidden;touch-action:none;flex:none">
+      <div id="stkHint" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#a8916f;font:18px 'Lilita One',system-ui">Tap a sticker to stick it here!</div>
+    </div>
     <div style="flex:1;min-height:0;width:100%;overflow-y:auto;-webkit-overflow-scrolling:touch">
       <div id="stkGrid" style="width:min(420px,100%);margin:0 auto;box-sizing:border-box;padding:10px 16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 14px"></div>
     </div>
@@ -118,7 +121,9 @@ function openStickers() {
     </div>`;
   document.body.appendChild(d);
   const grid = d.querySelector('#stkGrid');
-  const add = (pic, name, has, i) => {
+  const pics = new Map();
+  const add = (pic, name, has, i, key) => {
+    if (has) pics.set(key, pic);
     const cell = document.createElement('div');
     cell.style.cssText = 'text-align:center;min-width:0';
     const c = picCanvas(pic, 90, !has);
@@ -127,10 +132,36 @@ function openStickers() {
     const label = document.createElement('div');
     label.style.cssText = `font:13px 'Lilita One',system-ui;margin-top:8px;color:${has ? '#f2dcc2' : 'rgba(242,220,194,.35)'};white-space:nowrap;overflow:hidden;text-overflow:ellipsis`;
     label.textContent = has ? name : '?';
+    if (has) { cell.style.cursor = 'pointer'; cell.setAttribute('role', 'button'); cell.tabIndex = 0; cell.onclick = () => placeSticker(key); cell.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); placeSticker(key); } }; }
     cell.append(c, label); grid.appendChild(cell);
   };
-  all.forEach((a, i) => add(window.CC_LEVELS.makeLevel(a.L, mulberry32(a.L * 7919 + 13 + 777777), 'kid'), a.name, stickers.has(a.name), i));
-  mine.forEach((c, i) => add({ W: c.W, H: c.H, g: c.g }, c.name, true, all.length + i));
+  all.forEach((a, i) => add(window.CC_LEVELS.makeLevel(a.L, mulberry32(a.L * 7919 + 13 + 777777), 'kid'), a.name, stickers.has(a.name), i, a.name));
+  mine.forEach((c, i) => add({ W: c.W, H: c.H, g: c.g }, c.name, true, all.length + i, 'custom:' + c.id));
+  // Owen's page: stickers he places, saved where he left them
+  const page = d.querySelector('#stkPage'), hint = d.querySelector('#stkHint');
+  let placed = loadJSON('crumbcrew.stickerPage', []).filter(e => pics.has(e.k));
+  const savePage = () => saveJSON('crumbcrew.stickerPage', placed);
+  const drawPage = () => {
+    [...page.querySelectorAll('canvas')].forEach(el => el.remove());
+    hint.style.display = placed.length ? 'none' : 'flex';
+    placed.forEach(e => {
+      const c = picCanvas(pics.get(e.k), 64);
+      c.style.cssText = `position:absolute;left:${e.x * 100}%;top:${e.y * 100}%;width:70px;height:70px;object-fit:contain;image-rendering:pixelated;background:#fff;padding:5px;box-sizing:border-box;border-radius:12px;box-shadow:0 4px 0 rgba(0,0,0,.25);transform:translate(-50%,-50%) rotate(${e.r}deg);touch-action:none;cursor:grab`;
+      c.onpointerdown = ev => {
+        c.setPointerCapture(ev.pointerId);
+        const box = page.getBoundingClientRect();
+        c.onpointermove = mv => { e.x = (mv.clientX - box.left) / box.width; e.y = (mv.clientY - box.top) / box.height; c.style.left = e.x * 100 + '%'; c.style.top = e.y * 100 + '%'; };
+        c.onpointerup = () => { c.onpointermove = null; if (e.x < -0.05 || e.x > 1.05 || e.y < -0.05 || e.y > 1.05) placed = placed.filter(x => x !== e); savePage(); drawPage(); };
+      };
+      page.appendChild(c);
+    });
+  };
+  window.placeSticker = key => {
+    if (placed.length >= 24) placed.shift();
+    placed.push({ k: key, x: 0.15 + Math.random() * 0.7, y: 0.2 + Math.random() * 0.6, r: Math.round((Math.random() - 0.5) * 24) });
+    savePage(); drawPage(); pop(true, 0.8);
+  };
+  drawPage();
   const close = () => { d.remove(); libraryOpen = false; cv.focus(); };
   d.querySelector('#stkClose').onclick = close;
   makeDialog(d, "Owen's stickers", close);
@@ -151,6 +182,7 @@ function openLibrary() {
       <div style="flex:1">
         <div style="font:28px 'Lilita One',system-ui">${kid ? "Owen's library" : 'Library'}</div>
         ${kid ? `<button id="libStickers" style="margin:8px 8px 0 0;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;background:linear-gradient(135deg,#2f9bff,#a35cff,#ff7eb6);color:#fff;font:16px 'Lilita One',system-ui;padding:10px 14px;min-height:44px">Sticker book</button>` : `<div style="margin-top:6px;font:15px 'Lilita One',system-ui;color:#ffb547">★ ${Object.values(starMap).reduce((a, b) => a + b, 0)} of ${total * 3} stars</div>`}
+        ${kid ? '' : `<button id="libDaily" style="margin:8px 8px 0 0;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;background:#d33a2f;color:#fff;font:16px 'Lilita One',system-ui;padding:10px 14px;min-height:44px">${dailyDoneToday() ? 'Daily puzzle ✓' : 'Daily puzzle'}${dailyState().streak > 1 ? ' · ' + dailyState().streak + '-day streak' : ''}</button>`}
         <button id="libMake" aria-label="Take a photo and play it" style="margin:8px 8px 0 0;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;background:#2b7d27;color:#fff;font:16px 'Lilita One',system-ui;padding:6px 14px;min-height:44px;display:inline-flex;align-items:center;gap:8px"><svg width="30" height="24" viewBox="0 0 30 24" aria-hidden="true"><rect x="1" y="5" width="28" height="18" rx="4" fill="#fff"/><rect x="10" y="1" width="10" height="6" rx="2" fill="#fff"/><circle cx="15" cy="14" r="6" fill="#2b7d27"/><circle cx="15" cy="14" r="3.4" fill="#fff"/></svg>Photo</button>
         <button id="libAssist" style="margin-top:8px;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;font:600 13px system-ui;padding:10px 12px;min-height:44px"></button>
         <div style="color:rgba(242,220,194,.72);font-size:13px;margin-top:8px">${cur === 0 ? 'Beat a level and it shows up here.' : `Tap a picture to replay it. You've beaten ${Math.min(cur, total)} of ${total}.`}</div>
@@ -166,6 +198,7 @@ function openLibrary() {
   makeDialog(d, kid ? "Owen's library" : 'Library', close);
   if (kid) d.querySelector('#libStickers').onclick = () => { close(); openStickers(); };
   d.querySelector('#libMake').onclick = () => { close(); openCamera(); };
+  if (!kid) d.querySelector('#libDaily').onclick = () => { close(); startDaily(); };
   // your own levels first
   const grid = d.querySelector('#libGrid');
   customList().filter(c => !!c.kid === kid).forEach(c => {

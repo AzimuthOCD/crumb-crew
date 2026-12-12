@@ -174,7 +174,43 @@ const BOT = `
     check('Kid mode lock is single-digit addition', r.single);
   }
 
-  // 8. Accessibility scan (axe) finds nothing on the game screen or in the Library.
+  // 8. Undo, swipe-to-send-home, rush, the daily puzzle, and the sticker page.
+  {
+    const { p, errors } = await freshPage(browser, { storage: { 'crumbcrew.coins': '100' } });
+    await p.addScriptTag({ content: BOT });
+    const r = await p.evaluate(() => {
+      const g = window.__cc, out = {};
+      g.startLevel(12);
+      let t = g.lv.cols.map(c => c[0]).find(x => x && g.accessible(x));
+      const col = t.col, before = g.lv.cols[col].map(x => x.id).join(',');
+      g.takeTile(t); g.update(0.1);
+      out.undoOffered = canUndo(); doUndo();
+      out.undoRestores = g.lv.cols[col].map(x => x.id).join(',') === before && g.slots.every(s => !s);
+      t = g.lv.cols.map(c => c[0]).find(x => x && g.accessible(x) && !x.gid);
+      g.takeTile(t); for (let k = 0; k < 40; k++) g.update(0.03);
+      out.undoGoneAfterAnts = !canUndo();
+      const i = g.slots.findIndex(Boolean); swipeHome(i);
+      out.swipeHome = !g.slots[i] && g.coins === 75;
+      onSlotCleared(); onSlotCleared(); onSlotCleared(); out.rush = rushT > 0;
+      startDaily(); const title = g.lv.title; out.dailyHard = g.lv.tierName === 'Hard'; startDaily(); out.dailySameAllDay = g.lv.title === title;
+      return out;
+    });
+    for (const [k, v] of Object.entries(r)) check('Feature: ' + k, v === true);
+    // a daily win pays once per day
+    const pays = await p.evaluate(() => { const g = window.__cc; const c0 = g.coins; let won = 0; for (let i = 0; i < 6 && won < 2; i++) { startDaily(); if (window.__bot.playRandom(80000) === 'win') won++; } return { won, gained: g.coins - c0 }; });
+    check('Daily puzzle pays 25 coins once per day', pays.won < 1 || pays.gained === 25, JSON.stringify(pays));
+    check('No page errors in feature checks', !errors.length, errors[0]);
+  }
+  {
+    const { p, errors } = await freshPage(browser, { kid: true, storage: { 'crumbcrew.stickers': JSON.stringify(['Grumpy Green Guy', 'Snowman']) } });
+    await p.evaluate(() => window.__cc.openStickers());
+    const cells = await p.$$('#stkGrid > div[role=button]');
+    await cells[0].click(); await cells[1].click();
+    const n = await p.evaluate(() => JSON.parse(localStorage.getItem('crumbcrew.stickerPage') || '[]').length);
+    check('Sticker page: tapping stickers places them and saves', n === 2 && !errors.length, `${n} placed`);
+  }
+
+  // 9. Accessibility scan (axe) finds nothing on the game screen or in the Library.
   {
     const axePath = require.resolve('axe-core/axe.min.js');
     const { p } = await freshPage(browser, { storage: { 'crumbcrew.level': '12' } });

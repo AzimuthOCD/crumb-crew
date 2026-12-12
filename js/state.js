@@ -108,6 +108,13 @@ function armPower(id) {
   if (id === 'home' && !slots.some(x => x && x.sent < x.total && !x.leave)) { showToast('No tile in the slots to send home.'); return; }
   armed = id; toast = null;
 }
+function swipeHome(i) {
+  const sl = slots[i];
+  if (kid || state !== 'play' || !sl || sl.sent >= sl.total || sl.leave) return;
+  if (usedPU.home) { showToast('Send home is used up for this level.'); return; }
+  if (coins < 25) { showToast(`Send home costs 25 coins. You have ${coins}.`); return; }
+  doSendHome(i);
+}
 function doSendHome(i) {
   const sl = slots[i];
   if (sl.gid) for (const o of slots) if (o && o !== sl && o.gid === sl.gid) o.gid = 0; // the partner carries on alone
@@ -140,6 +147,7 @@ function announce(text) { if (!liveEl) return; liveEl.textContent = ''; setTimeo
 function describe() {
   const total = window.CC_LEVELS.count(kid ? 'kid' : 'adult');
   const tier = lv.tier ? `, ${lv.tierName}` : '';
+  if (lv.daily) return `Daily puzzle, ${lv.title}, Hard. Keys: 1 to 4 send a column's front tile; R restart; L library.`;
   if (lv.customId) return `Your level: ${lv.title}${kid ? ', kid mode' : ''}. Keys: 1 to 4 send a column's front tile; R restart; L library.`;
   return `${replaying ? 'Replay of level' : 'Level'} ${level % total + 1}: ${lv.title}${tier}${kid ? ', kid mode' : ''}. ` +
     `Keys: 1 to 4 send a column's front tile, hold to see its blocks; 5 to 8 power-ups; R restart; L library; S sound; F speed.`;
@@ -185,6 +193,7 @@ let stickers = new Set(loadJSON('crumbcrew.stickers', []));
 const PERFECT_BONUS = 15;
 function scoreWin() {
   winInfo = null;
+  if (lv.daily) { winInfo = { daily: finishDaily() }; return; }
   if (lv.customId) {
     if (kid) { const id = 'custom:' + lv.customId, isNew = !stickers.has(id); stickers.add(id); saveJSON('crumbcrew.stickers', [...stickers]); const c = customById(lv.customId); if (c) winInfo = { sticker: { W: c.W, H: c.H, g: c.g }, isNew }; }
     return;
@@ -229,9 +238,22 @@ function startLevel(L, replay, retry) {
   lv = buildLevel(L);
   resetPlay();
 }
+// ---------- the picture underneath: what the colony uncovers as it hauls ----------
+function hashStr(t) { let h = 7; for (const ch of String(t)) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h); }
+function pickHidden() {
+  const r = mulberry32((lv.customId ? hashStr(lv.customId) : level + 1) * 31 + 7);
+  const mine = customList().filter(c => !!c.kid === kid && c.id !== lv.customId);
+  if (mine.length) { const c = mine[Math.floor(r() * mine.length)]; return { W: c.W, H: c.H, g: c.g }; }
+  const set = kid ? 'kid' : 'adult', list = kid ? window.CC_LEVELS.kidList : window.CC_LEVELS.list, n = list.length;
+  let L2 = Math.floor(r() * n);
+  for (let t = 0; t < 6 && list[L2 % n].design.name === lv.title; t++) L2++;
+  L2 %= n;
+  return window.CC_LEVELS.makeLevel(L2, mulberry32(L2 * 7919 + 13 + (kid ? 777777 : 0)), set);
+}
 function resetPlay() {
+  lv.hidden = pickHidden();
   slots = new Array(SLOT.n).fill(null);
-  ants = []; claimed = new Claims(); state = 'play'; extraOpen = kid || !!(lv && lv.easy); armed = null; usedPU = {}; holdColor = null; preview = null;
+  ants = []; claimed = new Claims(); state = 'play'; undo = null; parts = []; rushN = 0; rushT = 0; extraOpen = kid || !!(lv && lv.easy); armed = null; usedPU = {}; holdColor = null; preview = null;
   stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = []; autoFast = false; introT = 0;
   planTeaching();
   setLabel();
@@ -239,8 +261,45 @@ function resetPlay() {
   const ct0 = colTargets(); for (let c = 0; c < 4; c++) colX[c] = ct0[c];
   galN = slotCount();
 }
+// ---------- daily puzzle: one Hard puzzle a day, timed, with a streak ----------
+function todayKey() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+function dailyState() { return loadJSON('crumbcrew.daily', { last: '', streak: 0, times: {} }); }
+function dailyDoneToday() { return dailyState().last === todayKey(); }
+function startDaily(retry, key) {
+  const day = key || todayKey();
+  attempt = retry ? attempt + 1 : 1;
+  replaying = true;
+  try { localStorage.removeItem(saveKey()); } catch (e) { }
+  const L = hashStr('daily ' + day) % window.CC_LEVELS.count('adult');
+  window.__tier = 1; // always a Hard puzzle
+  try { lv = buildLevel(L); } finally { delete window.__tier; }
+  lv.daily = day;
+  resetPlay();
+  lv.dailyTime = 0; // seconds of actual play; pauses don't count
+}
+function finishDaily() {
+  const st = dailyState(), day = lv.daily, secs = Math.round(lv.dailyTime || 0);
+  const first = st.last !== day;
+  if (first) {
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    const yk = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
+    st.streak = st.last === yk ? st.streak + 1 : 1;
+    st.last = day;
+    coins += 25; saveCoins();
+  }
+  st.times[day] = Math.min(st.times[day] || 1e9, secs);
+  saveJSON('crumbcrew.daily', st);
+  return { secs, first, streak: st.streak, bonus: first ? 25 : 0 };
+}
+function fmtTime(s) { return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+function shareDaily(d) {
+  const text = `PLAY ANTS! daily puzzle ${lv.daily}: done in ${fmtTime(d.secs)}${d.streak > 1 ? `, ${d.streak}-day streak` : ''}.`;
+  if (navigator.share) navigator.share({ text }).catch(() => { });
+  else if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => showToast('Copied. Paste it anywhere.'), () => { });
+}
+
 // restart whatever you're playing (a level, a replay, or one of your own)
-function restartCurrent() { if (lv && lv.customId && customById(lv.customId)) startCustom(customById(lv.customId), true); else startLevel(level, replaying, true); }
+function restartCurrent() { if (lv && lv.daily) { startDaily(true, lv.daily); return; } if (lv && lv.customId && customById(lv.customId)) startCustom(customById(lv.customId), true); else startLevel(level, replaying, true); }
 
 // ---------- your own levels ----------
 function customList() { return loadJSON('crumbcrew.custom', []); }
@@ -276,14 +335,15 @@ function snapshot() {
   const cells = o.cells;
   const cols = lv.cols.map(c => c.filter(t => !(t.lock && (t.opening || opened.has(t.lock)))).map(t => ({ color: t.color, total: t.total, gid: t.gid, lock: t.lock })));
   const sl = slots.map(x => x && !x.leave ? { color: x.color, total: x.total, sent: x.sent, gid: x.gid } : null);
-  return { v: 1, level, replaying, custom: lv.customId || null, attempt, cells, hp: [...o.hp], keys: [...keys], cols, slots: sl, extraOpen, usedPU };
+  return { v: 1, level, replaying, custom: lv.customId || null, daily: lv.daily || null, dailyTime: lv.dailyTime || 0, attempt, cells, hp: [...o.hp], keys: [...keys], cols, slots: sl, extraOpen, usedPU };
 }
 function persist() {
   const snap = snapshot();
   try { if (snap) localStorage.setItem(saveKey(), JSON.stringify(snap)); } catch (e) { }
 }
 function resumeFrom(snap) {
-  if (snap.custom) { const c = customById(snap.custom); if (!c) return false; startCustom(c); }
+  if (snap.daily) { if (snap.daily !== todayKey()) return false; startDaily(false, snap.daily); lv.dailyTime = snap.dailyTime || 0; }
+  else if (snap.custom) { const c = customById(snap.custom); if (!c) return false; startCustom(c); }
   else startLevel(snap.level, snap.replaying);
   attempt = snap.attempt || 1;
   lv.cells = snap.cells;
@@ -383,16 +443,31 @@ function takeTile(t) {
   }
   const idxs = [];
   for (let k = 0; k < g.length; k++) idxs.push(startI + k);
+  // remember where each tile came from, so a quick tap can be undone
+  const from = g.map(m => ({ m, col: m.col, idx: lv.cols[m.col].indexOf(m) }));
   g.forEach((m, k) => {
     const p = tilePos(m);
     slots[idxs[k]] = {
-      color: m.color, total: m.total, sent: 0, done: 0, cool: 0.1 * k, blocked: false,
+      color: m.color, total: m.total, sent: 0, done: 0, cool: UNDO_WINDOW + 0.1 * k, blocked: false,
       gid: m.gid, anim: 0, fromX: p.x + TRAY.s / 2, fromY: p.y + TRAY.s / 2, leave: 0
     };
     const col = lv.cols[m.col];
     col.splice(col.indexOf(m), 1);
   });
+  undo = { slots: idxs.map(i => slots[i]), from };
   return true;
+}
+// ---------- undo ----------
+const UNDO_WINDOW = 0.55; // seconds after the tile lands before its first ant leaves
+let undo = null;
+function canUndo() { return !!undo && state === 'play' && undo.slots.every(sl => slots.includes(sl) && sl.sent === 0 && !sl.leave); }
+function doUndo() {
+  if (!canUndo()) return;
+  for (const sl of undo.slots) slots[slots.indexOf(sl)] = null;
+  // put tiles back where they were, lowest position first so indexes line up
+  for (const f of undo.from.slice().sort((a, b) => a.idx - b.idx)) { f.m.col = f.col; f.m.ry = f.idx; lv.cols[f.col].splice(Math.min(f.idx, lv.cols[f.col].length), 0, f.m); }
+  undo = null;
+  announce('Undone.');
 }
 function shake(t) { t.shake = 0.35; }
 
@@ -477,7 +552,40 @@ function haptic(gesture) {
   if (navigator.vibrate) { lastBuzz = now; try { navigator.vibrate(8); } catch (e) { } }
   else if (gesture) { lastBuzz = now; iosTick(); }
 }
-function pop(force) {
+// ---------- particles: crumbs when a block is grabbed, sparkles when a slot clears ----------
+let parts = [];
+function crumbs(x, y, color, n) { if (reduceMotion) return; for (let i = 0; i < n; i++) parts.push({ x, y, vx: (Math.random() - 0.5) * 90, vy: -40 - Math.random() * 60, g: 320, t: 0, life: 0.45, size: 2 + Math.random() * 2, color }); }
+function sparkle(x, y, color) { if (reduceMotion) return; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; parts.push({ x, y, vx: Math.cos(a) * 110, vy: Math.sin(a) * 110, g: 0, t: 0, life: 0.5, size: 3, color: i % 2 ? color : '#f2dcc2' }); } }
+function stepParts(dt) { for (const p of parts) { p.t += dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= 0.96; } parts = parts.filter(p => p.t < p.life); }
+// ---------- live ants: a few wander by the nest; tap one and it waves ----------
+const idleAnts = [0, 1, 2].map(i => ({ x: 150 + i * 50, y: 448, tx: 150 + i * 50, ty: 448, ang: 0, step: i, wave: 0, color: '#d39a4a', carry: false }));
+function stepIdleAnts(dt) {
+  for (const a of idleAnts) {
+    a.step += dt * 10;
+    if (a.wave > 0) { a.wave -= dt; continue; }
+    const dx = a.tx - a.x, dy = a.ty - a.y, d = Math.hypot(dx, dy);
+    if (d < 2) { a.tx = 110 + Math.random() * 180; a.ty = 440 + Math.random() * 18; if (Math.abs(a.tx - HOLE.x) < 34) a.tx += a.tx < HOLE.x ? -34 : 34; continue; }
+    const sp = 26 * dt; a.x += dx / d * sp; a.y += dy / d * sp;
+    a.ang = Math.atan2(dy, dx);
+  }
+}
+function waveAnt(a) {
+  a.wave = 0.9;
+  if (!reduceMotion) parts.push({ x: a.x, y: a.y - 8, vx: 0, vy: -40, g: 0, t: 0, life: 0.9, size: 10, color: '#ff7eb6', heart: true });
+  pop(true, 0.6);
+}
+
+// ---------- rush: clear 3 tiles in quick succession and the whole colony speeds up ----------
+const RUSH_WINDOW = 4000, RUSH_TIME = 4;
+let rushN = 0, rushLast = 0, rushT = 0;
+function onSlotCleared() {
+  const now = performance.now();
+  rushN = now - rushLast < RUSH_WINDOW ? rushN + 1 : 1;
+  rushLast = now;
+  if (rushN >= 3) { rushT = RUSH_TIME; rushN = 0; announce('Rush! Ants speed up.'); if (!reduceMotion) for (let i = 0; i < 3; i++) sparkle(SLOT.x0 + 40 + i * 120, SLOT.y + 20, UI.amber); }
+}
+
+function pop(force, rise) {
   if (!fxOn && !force) return;
   haptic();
   if (!actx || actx.state !== 'running') return;
@@ -487,7 +595,7 @@ function pop(force) {
   popN++;
   // Bubble "bloop": a pure tone that slides up (~760 -> ~1100 Hz) and dies in ~30 ms,
   // matched to the reference recording.
-  const base = [610, 630, 600, 650, 560][popN % 5] * (0.97 + Math.random() * 0.06);
+  const base = [610, 630, 600, 650, 560][popN % 5] * (0.97 + Math.random() * 0.06) * (1 + 0.3 * (rise || 0));
   const o = actx.createOscillator(), g = actx.createGain();
   o.type = 'sine';
   o.frequency.setValueAtTime(base, now);
@@ -535,6 +643,9 @@ function update(dt) {
   }
   const gdt = dt * curSpeed();
   for (const f of fx) f.t += dt;
+  stepParts(dt);
+  if (rushT > 0) rushT -= dt;
+  stepIdleAnts(dt);
   fx = fx.filter(f => f.t < f.life);
   for (const c of confetti) { c.vy += 500 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.r += c.vr * dt; }
   confetti = confetti.filter(c => c.y < VH + 20);
@@ -554,13 +665,17 @@ function update(dt) {
   flyKeys = flyKeys.filter(k => k.t < 1);
 
   if (state !== 'play') return;
+  if (lv.daily) lv.dailyTime += dt;
   if ((saveT += dt) > 2) { saveT = 0; persist(); }
   if (!autoFast && lv.cols.every(c => c.every(t => t.lock))) autoFast = true;
 
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i];
     if (!s) continue;
+    const wasLanding = s.anim < 1;
     s.anim = Math.min(1, s.anim + dt * 4);
+    if (wasLanding && s.anim >= 1) s.land = 1; // little bounce as the tile lands
+    if (s.land > 0) s.land = Math.max(0, s.land - dt * 4);
     if (s.slide) s.slide = Math.abs(s.slide) < 0.5 ? 0 : s.slide * Math.exp(-dt * 14);
     if (s.anim < 1) continue;
     if (s.sent < s.total) {
@@ -576,13 +691,15 @@ function update(dt) {
       s.leave += dt * 5;
       if (s.leave >= 1) {
         fx.push({ kind: 'pop', x: slotPos(i).x + SLOT.s / 2, y: SLOT.y + SLOT.s / 2, color: s.color, t: 0, life: 0.45 });
+        sparkle(slotPos(i).x + SLOT.s / 2, SLOT.y + SLOT.s / 2, s.color);
+        onSlotCleared();
         slots[i] = null;
       }
     }
   }
 
   for (const a of ants) {
-    a.d += ANT_SPEED * gdt;
+    a.d += ANT_SPEED * gdt * (rushT > 0 ? 1.6 : 1);
     a.step += gdt * 14;
     while (a.i < a.pts.length - 1) {
       const p = a.pts[a.i], q = a.pts[a.i + 1];
@@ -594,7 +711,8 @@ function update(dt) {
       if (!a.carry) {
         claimed.delete(a.target);
         a.carry = true;
-        pop();
+        pop(false, a.slot.done / a.slot.total); // the pop rises as the crew nears done
+        crumbs(a.pts[a.pts.length - 1].x, a.pts[a.pts.length - 1].y, a.color, 4);
         a.slot.done++; // the tile counts the trip the moment it's made
         lv.version = (lv.version || 0) + 1;
         if (digCell(lv, a.target)) {
@@ -624,7 +742,7 @@ function update(dt) {
   // win
   if (lv.remaining === 0 && ants.length === 0) {
     winT += dt;
-    if (winT > 0.5) {
+    if (winT > 1.4) { // a moment to see the uncovered picture
       state = 'win';
       scoreWin();
       try { localStorage.removeItem(saveKey()); } catch (e) { }

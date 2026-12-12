@@ -12,6 +12,15 @@ cv.addEventListener('pointerup', () => {
 cv.addEventListener('touchend', () => { unlockAudio(); });
 cv.addEventListener('click', () => { unlockAudio(); fireHaptic(); if (cameraPending) openCamera(); });
 cv.addEventListener('pointercancel', () => { hapticPending = false; if (held) { clearTimeout(held.timer); if (held.long && held.b.release) held.b.release(); held = null; } });
+// swipe a slot tile down to send it home
+let swipe = null;
+cv.addEventListener('pointerdown', e => { swipe = { x: (e.clientX - ox) / scale, y: (e.clientY - oy) / scale, t: performance.now() }; }, true);
+cv.addEventListener('pointerup', e => {
+  if (!swipe) return;
+  const x = (e.clientX - ox) / scale, y = (e.clientY - oy) / scale, s0 = swipe; swipe = null;
+  if (y - s0.y < 36 || Math.abs(x - s0.x) > 40 || performance.now() - s0.t > 700) return;
+  for (let i = 0; i < slotCount(); i++) { const p = slotPos(i); if (s0.x >= p.x && s0.x <= p.x + SLOT.s && s0.y >= p.y && s0.y <= p.y + SLOT.s) { swipeHome(i); break; } }
+});
 cv.addEventListener('pointerdown', e => {
   unlockAudio();
   const x = (e.clientX - ox) / scale, y = (e.clientY - oy) / scale;
@@ -62,6 +71,7 @@ window.addEventListener('keydown', e => {
     else if (t && t.lock) keyHint = { key: t.lock, x: tilePos(t).x + TRAY.s / 2, y: TRAY.y + TRAY.s / 2, t: 0 };
   } else if (n >= 5 && n <= 8 && !kid) armPower(POWERS[n - 5].id);
   else if (k === 'Escape') armed = null;
+  else if (k === 'u' || k === 'U' || (k === 'z' && (e.ctrlKey || e.metaKey))) doUndo();
   else if (k === 'r' || k === 'R') restartCurrent();
   else if (k === 'l' || k === 'L') openLibrary();
   else if (k === 's' || k === 'S') { fxOn = !fxOn; try { localStorage.setItem('crumbcrew.fx', fxOn ? '1' : '0'); } catch (err) { } announce(fxOn ? 'Sound on' : 'Sound off'); }
