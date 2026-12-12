@@ -194,14 +194,6 @@ function drawBoardLayer() {
   rrect(bx - 6, by - 6, fw + 12, fh + 12, 22); ctx.fill();
   ctx.fillStyle = UI.nook;
   rrect(bx + cs * 0.5, by + cs * 0.5, fw - cs, fh - cs, 10); ctx.fill();
-  // the picture underneath, showing through wherever the ants have hauled blocks away
-  if (lv.hidden) {
-    const hp = lv.hidden, aw = W * cs, ah = H * cs, k = Math.max(aw / hp.W, ah / hp.H);
-    const ox2 = bx + cs + (aw - hp.W * k) / 2, oy2 = by + cs + (ah - hp.H * k) / 2;
-    ctx.save(); ctx.beginPath(); ctx.rect(bx + cs, by + cs, aw, ah); ctx.clip();
-    for (let i = 0; i < hp.g.length; i++) { const c = hp.g[i]; if (!c) continue; ctx.fillStyle = c; ctx.fillRect(ox2 + (i % hp.W) * k, oy2 + Math.floor(i / hp.W) * k, k + 0.6, k + 0.6); }
-    ctx.restore();
-  }
   // grain on the frame
   ctx.fillStyle = 'rgba(0,0,0,.14)';
   for (let i = 0; i < 40; i++) {

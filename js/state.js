@@ -238,20 +238,8 @@ function startLevel(L, replay, retry) {
   lv = buildLevel(L);
   resetPlay();
 }
-// ---------- the picture underneath: what the colony uncovers as it hauls ----------
 function hashStr(t) { let h = 7; for (const ch of String(t)) h = (h * 31 + ch.charCodeAt(0)) | 0; return Math.abs(h); }
-function pickHidden() {
-  const r = mulberry32((lv.customId ? hashStr(lv.customId) : level + 1) * 31 + 7);
-  const mine = customList().filter(c => !!c.kid === kid && c.id !== lv.customId);
-  if (mine.length) { const c = mine[Math.floor(r() * mine.length)]; return { W: c.W, H: c.H, g: c.g }; }
-  const set = kid ? 'kid' : 'adult', list = kid ? window.CC_LEVELS.kidList : window.CC_LEVELS.list, n = list.length;
-  let L2 = Math.floor(r() * n);
-  for (let t = 0; t < 6 && list[L2 % n].design.name === lv.title; t++) L2++;
-  L2 %= n;
-  return window.CC_LEVELS.makeLevel(L2, mulberry32(L2 * 7919 + 13 + (kid ? 777777 : 0)), set);
-}
 function resetPlay() {
-  lv.hidden = pickHidden();
   slots = new Array(SLOT.n).fill(null);
   ants = []; claimed = new Claims(); state = 'play'; undo = null; parts = []; rushN = 0; rushT = 0; extraOpen = kid || !!(lv && lv.easy); armed = null; usedPU = {}; holdColor = null; preview = null;
   stuckT = 0; winT = 0; fx = []; flyKeys = []; confetti = []; autoFast = false; introT = 0;
