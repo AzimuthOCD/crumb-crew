@@ -117,13 +117,13 @@ function swipeHome(i) {
 }
 function doSendHome(i) {
   const sl = slots[i];
+  slots[i] = null;
   if (sl.gid) for (const o of slots) if (o && o !== sl && o.gid === sl.gid) o.gid = 0; // the partner carries on alone
   let ci = 0;
   for (let c = 1; c < 4; c++) if (lv.cols[c].length < lv.cols[ci].length) ci = c;
   returnToTray(sl.color, sl.total - sl.sent, ci);
   const p = slotPos(i);
   fx.push({ kind: 'pop', x: p.x + SLOT.s / 2, y: p.y + SLOT.s / 2, color: sl.color, t: 0, life: 0.45 });
-  slots[i] = null;
   pay('home'); showToast('Sent home. Its ants already out finish their trips.');
 }
 function doDigUp(t) {
@@ -171,7 +171,8 @@ try { kid = localStorage.getItem('crumbcrew.kid') === '1'; } catch (e) { }
 level = savedLevel();
 function setKid(on) {
   persist();
-  kid = on;
+  kid = on; // the level on screen still belongs to the other mode (lv.kid) until bootLevel swaps it
+ 
   try { localStorage.setItem('crumbcrew.kid', on ? '1' : '0'); } catch (e) { }
   bootLevel();
 }
@@ -229,12 +230,21 @@ function drawSticker(pic, cx, cy, size, tilt) {
   for (let i = 0; i < pic.g.length; i++) { const c = pic.g[i]; if (!c) continue; ctx.fillStyle = c; ctx.fillRect(-w / 2 + (i % pic.W) * k, -h / 2 + Math.floor(i / pic.W) * k, k + 0.5, k + 0.5); }
   ctx.restore();
 }
+// Tries at your current level are remembered, so leaving and coming back never counts as a first try.
+const triesKey = () => kid ? 'crumbcrew.tries.kid' : 'crumbcrew.tries';
+function savedTries(L) { const t = loadJSON(triesKey(), null); return t && t.L === L ? t.n : 1; }
+function saveTries(L, n) { saveJSON(triesKey(), { L, n }); }
 function startLevel(L, replay, retry) {
-  attempt = retry && L === level ? attempt + 1 : 1;
+  if (replay) parkLevel();
+  attempt = retry && L === level ? attempt + 1 : replay ? 1 : savedTries(L);
   level = L;
   replaying = !!replay;
-  try { localStorage.removeItem(saveKey()); } catch (e) { }
-  if (!replaying) { try { localStorage.setItem(levelKey(), String(L)); } catch (e) { } }
+  dropSave(sideKey());
+  if (!replaying) {
+    dropSave(mainKey());
+    saveTries(L, attempt);
+    try { localStorage.setItem(levelKey(), String(L)); } catch (e) { }
+  }
   lv = buildLevel(L);
   resetPlay();
 }
@@ -254,10 +264,11 @@ function todayKey() { const d = new Date(); return `${d.getFullYear()}-${String(
 function dailyState() { return loadJSON('crumbcrew.daily', { last: '', streak: 0, times: {} }); }
 function dailyDoneToday() { return dailyState().last === todayKey(); }
 function startDaily(retry, key) {
+  parkLevel();
   const day = key || todayKey();
   attempt = retry ? attempt + 1 : 1;
   replaying = true;
-  try { localStorage.removeItem(saveKey()); } catch (e) { }
+  dropSave(sideKey());
   const L = hashStr('daily ' + day) % window.CC_LEVELS.count('adult');
   window.__tier = 1; // always a Hard puzzle
   try { lv = buildLevel(L); } finally { delete window.__tier; }
@@ -302,9 +313,10 @@ function saveCustom(c) {
 }
 function deleteCustom(id) { saveJSON('crumbcrew.custom', customList().filter(x => x.id !== id)); }
 function startCustom(c, retry) {
+  parkLevel();
   attempt = retry ? attempt + 1 : 1;
   replaying = true; // your own levels never move progress or pay coins
-  try { localStorage.removeItem(saveKey()); } catch (e) { }
+  dropSave(sideKey());
   lv = buildLevel(kid ? 5 : 20, { name: c.name, title: c.name, W: c.W, H: c.H, g: c.g.slice() });
   lv.customId = c.id;
   lv.easy = true;
@@ -312,7 +324,13 @@ function startCustom(c, retry) {
 }
 
 // ---------- resume: the level in progress survives closing the app ----------
-function saveKey() { return kid ? 'crumbcrew.save.kid' : 'crumbcrew.save'; }
+// Two saves per mode: your current level, and whatever you're playing on the side (daily, replay,
+// photo). Starting something on the side parks your level so you can come back to it.
+const mainKey = () => kid ? 'crumbcrew.save.kid' : 'crumbcrew.save';
+const sideKey = () => mainKey() + '.side';
+function saveKey() { return replaying ? sideKey() : mainKey(); }
+function dropSave(k) { try { localStorage.removeItem(k); } catch (e) { } }
+function parkLevel() { if (lv && !replaying) persist(); }
 function snapshot() {
   if (!lv || state !== 'play') return null;
   // ants still out are counted as done, so no block is left without a tile to collect it
@@ -326,6 +344,7 @@ function snapshot() {
   return { v: 1, level, replaying, custom: lv.customId || null, daily: lv.daily || null, dailyTime: lv.dailyTime || 0, attempt, cells, hp: [...o.hp], keys: [...keys], cols, slots: sl, extraOpen, usedPU };
 }
 function persist() {
+  if (!lv || lv.kid !== kid) return;
   const snap = snapshot();
   try { if (snap) localStorage.setItem(saveKey(), JSON.stringify(snap)); } catch (e) { }
 }
@@ -349,31 +368,39 @@ function resumeFrom(snap) {
   galN = slotCount();
   return true;
 }
-// A save from an older version can describe a different picture (older builds made smaller
-// pictures), so only resume one that matches the level it says it's from, block for block.
+// A save from an older version can describe a different picture, so only resume one that fits:
+// every block left is where this level has it, every color has exactly the ants it needs, and every
+// lock has its key.
 const HEX = /^#[0-9a-f]{6}$/i;
 function saveFits(snap, fresh) {
   if (!Array.isArray(snap.cells) || snap.cells.length !== fresh.cells.length) return false;
-  if (!snap.cells.every(c => c === null || (typeof c === 'string' && HEX.test(c)))) return false;
+  if (!snap.cells.every((c, i) => c === null || (typeof c === 'string' && HEX.test(c) && c === fresh.cells[i]))) return false;
   if (!Array.isArray(snap.cols) || snap.cols.length !== fresh.cols.length || !Array.isArray(snap.slots)) return false;
   const ok = t => t && typeof t.color === 'string' && HEX.test(t.color) && t.total > 0;
-  if (!snap.cols.every(c => Array.isArray(c) && c.every(ok))) return false;
+  const lockOk = t => t && KEYS[t.lock] && (snap.keys || []).some(e => e[1] === t.lock); // lock tiles have no color
+  if (!snap.cols.every(c => Array.isArray(c) && c.every(t => t && t.lock ? lockOk(t) : ok(t)))) return false;
   if (!snap.slots.every(x => x === null || ok(x))) return false;
   const n = fresh.cells.length, inGrid = k => Number.isInteger(k) && k >= 0 && k < n;
   if (!(snap.hp || []).every(e => Array.isArray(e) && inGrid(e[0]))) return false;
   if (!(snap.keys || []).every(e => Array.isArray(e) && inGrid(e[0]))) return false;
-  return true;
+  const need = new Map(), hp = new Map(snap.hp || []);
+  snap.cells.forEach((c, i) => { if (c !== null) need.set(c, (need.get(c) || 0) + (hp.get(i) || 1)); });
+  const send = (c, k) => need.set(c, (need.get(c) || 0) - k);
+  for (const t of snap.cols.flat()) if (!t.lock) send(t.color, t.total);
+  for (const x of snap.slots) if (x) send(x.color, x.total - x.sent);
+  return [...need.values()].every(v => v === 0);
 }
-function dropSaves() { try { localStorage.removeItem('crumbcrew.save'); localStorage.removeItem('crumbcrew.save.kid'); } catch (e) { } }
+function dropSaves() { for (const k of ['crumbcrew.save', 'crumbcrew.save.kid']) { dropSave(k); dropSave(k + '.side'); } }
 // open the mode you're in: resume the saved level if there is one, otherwise start fresh
-function bootLevel() {
-  let snap = null;
-  try { snap = JSON.parse(localStorage.getItem(saveKey()) || 'null'); } catch (e) { }
-  if (snap && snap.v === 1) {
-    try { if (resumeFrom(snap)) { announce('Picked up where you left off.'); return; } } catch (e) { }
-    try { localStorage.removeItem(saveKey()); } catch (e) { } // it doesn't fit this version, so let it go
-  }
-  startLevel(savedLevel());
+function bootLevel() { if (!resumeKey(sideKey())) backToLevel(); }
+// your own level, right where you left it
+function backToLevel() { if (!resumeKey(mainKey())) startLevel(savedLevel()); }
+function resumeKey(k) {
+  const snap = loadJSON(k, null);
+  if (!snap || snap.v !== 1) return false;
+  try { if (resumeFrom(snap)) { announce('Picked up where you left off.'); return true; } } catch (e) { }
+  dropSave(k); // it doesn't fit this version, so let it go
+  return false;
 }
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') persist(); });
 addEventListener('pagehide', persist);
@@ -468,7 +495,7 @@ function takeTile(t) {
 // ---------- undo ----------
 const UNDO_WINDOW = 0.55; // seconds after the tile lands before its first ant leaves
 let undo = null;
-function canUndo() { return !!undo && state === 'play' && undo.slots.every(sl => slots.includes(sl) && sl.sent === 0 && !sl.leave); }
+function canUndo() { return !!undo && state === 'play' && undo.slots.every(sl => slots.includes(sl) && sl.sent === 0 && !sl.blocked && !sl.leave); }
 function doUndo() {
   if (!canUndo()) return;
   for (const sl of undo.slots) slots[slots.indexOf(sl)] = null;
@@ -496,19 +523,34 @@ function returnToTray(color, n, ci) {
   // join a matching tile only if it's in the front row and free to take; never one that's buried
   const mate = lv.cols.map(c => c[0]).find(t => t && !t.lock && !t.gid && t.color === color);
   if (mate) { mate.total += n; mate.shake = 0.35; return; }
+  // a leftover too small for a tile of its own joins a crew of its color that's already waiting,
+  // or borrows enough ants from the other tiles of its color
+  const min = lv.minTile || 1;
+  if (n < min) {
+    const waiting = slots.find(s => s && s.color === color && s.sent < s.total);
+    if (waiting) { waiting.total += n; waiting.land = 1; return; }
+    const same = lv.cols.flat().filter(t => !t.lock && t.color === color).sort((a, b) => b.total - a.total);
+    if (same.reduce((k, t) => k + t.total - min, 0) >= min - n) {
+      for (const t of same) { const k = Math.min(min - n, t.total - min); t.total -= k; n += k; }
+    } else if (same.length) {
+      const t = same.find(x => !x.gid) || same[0];
+      for (const m of groupOf(t)) m.gid = 0;
+      n += t.total; lv.cols[t.col].splice(lv.cols[t.col].indexOf(t), 1);
+    }
+  }
   lv.cols[ci].unshift({ id: tileId++, color, total: n, gid: 0, lock: null, col: ci, ry: -1 });
 }
 function rescue() {
   for (let i = 0; i < slots.length; i++) {
     const s = slots[i];
     if (!s || s.sent >= s.total || !s.blocked) continue;
+    slots[i] = null;
     if (s.gid) for (const o of slots) if (o && o !== s && o.gid === s.gid) o.gid = 0; // partner may clear alone now
     let ci = 0;
     for (let c = 1; c < 4; c++) if (lv.cols[c].length < lv.cols[ci].length) ci = c;
     returnToTray(s.color, s.total - s.sent, ci);
     const p = slotPos(i);
     fx.push({ kind: 'pop', x: p.x + SLOT.s / 2, y: p.y + SLOT.s / 2, color: s.color, t: 0, life: 0.45 });
-    slots[i] = null;
   }
 }
 
@@ -618,18 +660,18 @@ function pop(force, rise) {
 
 // ---------- new-version check ----------
 let updateReady = false, baseline = null;
-async function fetchVersion() {
-  const t = Date.now();
+async function fetchVersion(running) {
+  // with the service worker in charge, a plain address is the saved copy this page is running from
+  const q = running && navigator.serviceWorker && navigator.serviceWorker.controller ? '' : '?check=' + Date.now();
   const parts = await Promise.all(['index.html', 'levels.js', ...GAME_FILES].map(f =>
-    fetch(`${f}?check=${t}`, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })));
+    fetch(f + q, { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })));
   return parts.join('\u0000');
 }
 async function checkForUpdate() {
   if (updateReady || location.protocol === 'file:') return;
   try {
-    const now = await fetchVersion();
-    if (baseline === null) baseline = now;
-    else if (now !== baseline) updateReady = true;
+    if (baseline === null) baseline = await fetchVersion(true);
+    if (await fetchVersion() !== baseline) updateReady = true;
   } catch (e) { }
 }
 function applyUpdate() { location.replace(location.pathname + '?v=' + Date.now()); }
@@ -753,7 +795,8 @@ function update(dt) {
     if (winT > 1.4) { // a moment to see the uncovered picture
       state = 'win';
       scoreWin();
-      try { localStorage.removeItem(saveKey()); } catch (e) { }
+      dropSave(saveKey());
+      if (!replaying) { try { localStorage.setItem(levelKey(), String(level + 1)); } catch (e) { } } // closing here still counts as beaten
       earned = kid || replaying ? 0 : WIN_COINS[lv.tier || 0];
       libHint = !replaying && !seen.has('library');
       if (libHint) markSeen('library');
@@ -777,6 +820,6 @@ function update(dt) {
   }
   stuckT = stuck && !armed ? stuckT + dt : 0;
   if (stuckT > 0.9) {
-    if (kid || lv.easy) { rescue(); stuckT = 0; } else { state = 'lose'; try { localStorage.removeItem(saveKey()); } catch (e) { } announce('Colony jammed. Every slot is waiting on a color no crew can reach. Press Enter to try again.'); }
+    if (kid || lv.easy) { rescue(); stuckT = 0; } else { state = 'lose'; dropSave(saveKey()); if (!replaying) saveTries(level, attempt + 1); announce('Colony jammed. Every slot is waiting on a color no crew can reach. Press Enter to try again.'); }
   }
 }

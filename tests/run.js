@@ -46,9 +46,11 @@ const BOT = `
 
 (async () => {
   const browser = await chromium.launch();
+  // sections don't share anything, so they run four at a time
+  const sections = [], section = fn => sections.push(fn);
 
   // 1. Every level builds, is solvable, has a key for every lock, and no tiny tiles.
-  {
+  section(async () => {
     const { p, errors } = await freshPage(browser);
     const r = await p.evaluate(() => {
       const g = window.__cc, out = { adult: { bad: [], slow: 0, minTile: 1e9 }, kid: { bad: [], slow: 0, minTile: 1e9 } };
@@ -70,10 +72,10 @@ const BOT = `
     check('All 60 kid levels build, are solvable, tiles >= 6', !r.kid.bad.length, r.kid.bad.slice(0, 3).join('; ') || `min tile ${r.kid.minTile}`);
     check('Slowest level builds in under 400 ms', r.adult.slow < 400 && r.kid.slow < 400, `${Math.round(Math.max(r.adult.slow, r.kid.slow))} ms`);
     check('No page errors while building levels', !errors.length, errors[0]);
-  }
+  });
 
   // 2. Save and resume keep every color's blocks matched to the tiles collecting them (stones count twice).
-  {
+  section(async () => {
     const { p, errors } = await freshPage(browser);
     await p.addScriptTag({ content: BOT });
     const bad = await p.evaluate(() => {
@@ -90,10 +92,10 @@ const BOT = `
       return out;
     });
     check('Resume keeps blocks and tiles balanced', !bad.length && !errors.length, bad[0] || errors[0]);
-  }
+  });
 
   // 3. Holding a tile previews the dig its crew really makes.
-  {
+  section(async () => {
     const { p } = await freshPage(browser);
     const r = await p.evaluate(() => {
       const g = window.__cc; let tried = 0, exact = 0;
@@ -112,18 +114,18 @@ const BOT = `
       return { tried, exact };
     });
     check('Preview matches the real dig at least 80% of the time', r.exact >= r.tried * 0.8, `${r.exact} of ${r.tried}`);
-  }
+  });
 
   // 4. Kid mode can't be lost: random tapping finishes kid levels.
-  {
+  section(async () => {
     const { p, errors } = await freshPage(browser, { kid: true });
     await p.addScriptTag({ content: BOT });
     const r = await p.evaluate(() => { const g = window.__cc, lost = []; for (let L = 0; L < 60; L += 3) { g.startLevel(L); if (window.__bot.playRandom(80000) !== 'win') lost.push(L); } return lost; });
     check('Random tapping finishes kid levels', !r.length && !errors.length, r.length ? 'not won: ' + r.join(',') : errors[0]);
-  }
+  });
 
   // 5. Power-ups charge only on use, and Send home never buries a crew.
-  {
+  section(async () => {
     const { p, errors } = await freshPage(browser, { storage: { 'crumbcrew.coins': '500' } });
     const r = await p.evaluate(() => {
       const g = window.__cc;
@@ -142,10 +144,10 @@ const BOT = `
     });
     check('Power-ups charge only when used', r && !r.chargedOnArm && r.charged === 25, JSON.stringify(r));
     check('Send home returns the crew to the front row', r && r.backInFront && !errors.length, errors[0]);
-  }
+  });
 
   // 6. A photo becomes a big, unloseable level.
-  {
+  section(async () => {
     const { p, errors } = await freshPage(browser);
     await p.addScriptTag({ content: BOT });
     const r = await p.evaluate(async () => {
@@ -162,20 +164,20 @@ const BOT = `
     });
     check('Photo levels are 60 blocks wide, lock-free, tiles >= 20', r.size.startsWith('60x') && r.locks === 0 && r.minTile >= 20, JSON.stringify(r));
     check('Photo levels cannot be lost', r.result === 'win' && !errors.length, r.result);
-  }
+  });
 
   // 7. The grown-up lock: single-digit addition; wrong answers keep kid mode on.
-  {
+  section(async () => {
     const { p } = await freshPage(browser, { kid: true });
     const r = await p.evaluate(() => {
       const g = window.__cc; g.newGate(); const a = g.gate.a, b = g.gate.b;
       return { single: a < 10 && b < 10 };
     });
     check('Kid mode lock is single-digit addition', r.single);
-  }
+  });
 
   // 8. Undo, swipe-to-send-home, rush, the daily puzzle, and the sticker page.
-  {
+  section(async () => {
     const { p, errors } = await freshPage(browser, { storage: { 'crumbcrew.coins': '100' } });
     await p.addScriptTag({ content: BOT });
     const r = await p.evaluate(() => {
@@ -200,27 +202,27 @@ const BOT = `
     const pays = await p.evaluate(() => { const g = window.__cc; const c0 = g.coins; let won = 0; for (let i = 0; i < 6 && won < 2; i++) { startDaily(); if (window.__bot.playRandom(80000) === 'win') won++; } return { won, gained: g.coins - c0 }; });
     check('Daily puzzle pays 25 coins once per day', pays.won < 1 || pays.gained === 25, JSON.stringify(pays));
     check('No page errors in feature checks', !errors.length, errors[0]);
-  }
-  {
+  });
+  section(async () => {
     const { p, errors } = await freshPage(browser, { kid: true, storage: { 'crumbcrew.stickers': JSON.stringify(['Grumpy Green Guy', 'Snowman']) } });
     await p.evaluate(() => window.__cc.openStickers());
     const cells = await p.$$('#stkGrid > div[role=button]');
     await cells[0].click(); await cells[1].click();
     const n = await p.evaluate(() => JSON.parse(localStorage.getItem('crumbcrew.stickerPage') || '[]').length);
     check('Sticker page: tapping stickers places them and saves', n === 2 && !errors.length, `${n} placed`);
-  }
+  });
 
   // A saved level from an older version (smaller picture) must not stop the game from drawing.
-  for (const kid of [false, true]) {
+  for (const kid of [false, true]) section(async () => {
     const old = { v: 1, level: 0, replaying: false, custom: null, attempt: 1, cells: new Array(32 * 32).fill('#8a5a3c').map((c, i) => i % 7 ? c : null), hp: [], keys: [], cols: [[{ color: '#8a5a3c', total: 9 }], [], [], []], slots: [null, null, null, null, null], extraOpen: false, usedPU: {} };
     const { p, errors } = await freshPage(browser, { kid, storage: { [kid ? 'crumbcrew.save.kid' : 'crumbcrew.save']: JSON.stringify(old) } });
     await p.waitForTimeout(400);
     const r = await p.evaluate(() => { const c = document.getElementById('c'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let lit = 0; for (let i = 3; i < d.length; i += 400) if (d[i]) lit++; return { lit, cells: window.__cc.lv.cells.length }; });
     check(`An old-version save is dropped and the game still draws (${kid ? 'kid' : 'adult'})`, r.lit > 1000 && r.cells !== 32 * 32 && !errors.length, errors[0] || `lit ${r.lit}`);
-  }
+  });
 
   // 9. Accessibility scan (axe) finds nothing on the game screen or in the Library.
-  {
+  section(async () => {
     const axePath = require.resolve('axe-core/axe.min.js');
     const { p } = await freshPage(browser, { storage: { 'crumbcrew.level': '12' } });
     const scan = async () => { await p.addScriptTag({ path: axePath }); return p.evaluate(async () => (await axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'] })).violations.map(v => v.id)); };
@@ -229,8 +231,86 @@ const BOT = `
     const lib = await scan();
     check('Accessibility scan: game screen', !game.length, game.join(','));
     check('Accessibility scan: Library', !lib.length, lib.join(','));
-  }
+  });
 
+  // 10. Closing mid-level keeps your spot, on every kind of level (locks included).
+  for (const half of [0, 1]) section(async () => {
+    const { p, errors } = await freshPage(browser);
+    const r = await p.evaluate(half => {
+      const g = window.__cc, out = { locked: 0, tried: 0, lost: [] };
+      frame = () => { }; // no drawing needed here
+      for (let L = half; L < 200; L += 2) {
+        g.startLevel(L);
+        for (let s = 0; s < 320; s++) { if (s % 80 === 0) { const t = g.lv.cols.map(c => c[0]).find(t => t && g.accessible(t) && g.groupOf(t).length <= g.freeSlots() && g.canReach(t.color)); if (t) g.takeTile(t); } g.update(0.03); }
+        if (g.state !== 'play' || g.lv.remaining === g.lv.total) continue;
+        const left = g.lv.remaining; out.tried++; if (g.lv.cols.flat().some(t => t.lock)) out.locked++;
+        g.persist(); g.bootLevel();
+        if (g.lv.remaining > left) out.lost.push(L + 1);
+      }
+      return out;
+    }, half);
+    check(`Closing mid-level keeps your spot (${half ? 'even' : 'odd'} levels)`, r.tried > 75 && r.locked > 50 && !r.lost.length && !errors.length, r.lost.length ? 'restarted: ' + r.lost.slice(0, 5) : `${r.tried} levels, ${r.locked} with locks`);
+  });
+
+  // 11. Side games park your level, tries are remembered, undo ends when the crew is stuck, no tiny leftovers.
+  section(async () => {
+    const { p, errors } = await freshPage(browser, { storage: { 'crumbcrew.coins': '99999' } });
+    const r = await p.evaluate(() => {
+      const g = window.__cc, out = {};
+      frame = () => { }; // no drawing needed here
+      const dig = n => { for (let s = 0; s < n; s++) { if (s % 60 === 0) { const t = g.lv.cols.map(c => c[0]).find(t => t && g.accessible(t) && g.groupOf(t).length <= g.freeSlots() && g.canReach(t.color)); if (t) g.takeTile(t); } g.update(0.03); } };
+      g.startLevel(20); dig(400); let left = g.lv.remaining; startDaily(); dig(60); backToLevel();
+      out.dailyParksLevel = level === 20 && !replaying && g.lv.remaining <= left && g.lv.remaining > 0;
+      left = g.lv.remaining; g.startLevel(3, true); g.persist(); g.bootLevel(); out.replayResumes = replaying && level === 3;
+      backToLevel(); out.replayParksLevel = level === 20 && g.lv.remaining <= left;
+      left = g.lv.remaining; g.startLevel(3, true); g.setKid(true); g.setKid(false); backToLevel(); out.kidModeKeepsLevel = level === 20 && g.lv.remaining <= left;
+      restartCurrent(); g.startLevel(3, true); backToLevel(); out.triesRemembered = g.attempt === 2;
+      out.undoEndsWhenStuck = true; out.noTinyLeftovers = true; let stuck = 0, sent = 0;
+      for (let L = 3; L < 80; L++) {
+        g.startLevel(L);
+        let t = g.lv.cols.map(c => c[0]).find(t => t && g.accessible(t) && !t.gid && !g.canReach(t.color));
+        if (t) { stuck++; g.takeTile(t); for (let s = 0; s < 40; s++) g.update(0.05); if (canUndo()) out.undoEndsWhenStuck = false; }
+        g.startLevel(L);
+        t = g.lv.cols.map(c => c[0]).find(t => t && g.accessible(t) && !t.gid && g.canReach(t.color));
+        if (!t) continue;
+        g.takeTile(t);
+        for (let s = 0; s < 4000; s++) { g.update(0.03); const x = g.slots.find(Boolean); if (!x) break; if (x.total - x.sent <= 2 && x.sent < x.total) { sent++; g.doSendHome(g.slots.indexOf(x)); const c = x.color, tiles = g.lv.cols.flat().filter(t => !t.lock); if (tiles.some(t => t.total < 8) && tiles.filter(t => t.color === c).length > 1) out.noTinyLeftovers = `L${L}`; break; } }
+      }
+      out.enoughCases = stuck > 10 && sent > 30;
+      return out;
+    });
+    for (const [k, v] of Object.entries(r)) check('Fix: ' + k, v === true, v === true ? '' : String(v));
+    check('No page errors in fix checks', !errors.length, errors[0]);
+  });
+
+  // 12. Over a real server: updates land whole, and a stalled signal still opens the game.
+  section(async () => {
+    let mode = 'ok', stamp = 'A';
+    const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+    const srv = require('http').createServer((q, res) => {
+      if (mode === 'stall') return;
+      const f = path.join(ROOT, q.url.split('?')[0].replace(/\/$/, '/index.html'));
+      if (!fs.existsSync(f) || (mode === 'broken' && f.endsWith('render.js'))) { res.writeHead(mode === 'broken' ? 503 : 404); return res.end(); }
+      res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'text/plain' });
+      res.end(f.endsWith('.js') && !f.endsWith('sw.js') ? fs.readFileSync(f, 'utf8') + `\n;(window.STAMPS = window.STAMPS || []).push('${stamp}');` : fs.readFileSync(f));
+    });
+    await new Promise(r => srv.listen(0, r));
+    const url = `http://localhost:${srv.address().port}/`, up = () => window.__cc && window.__cc.lv;
+    const ctx = await browser.newContext(), p = await ctx.newPage();
+    await p.goto(url); await p.waitForFunction(up); await p.evaluate(() => navigator.serviceWorker.ready); await p.waitForTimeout(500);
+    stamp = 'B'; await p.reload(); await p.waitForFunction(up);
+    const set = await p.evaluate(() => window.STAMPS.join(''));
+    check('A new version loads as one matching set', /^B+$/.test(set), set);
+    mode = 'stall'; const t = Date.now(); await p.reload({ timeout: 9000 }).catch(() => { }); await p.waitForFunction(up, null, { timeout: 9000 }).catch(() => { });
+    check('A stalled signal still opens the game', !!await p.evaluate(up).catch(() => false), `${Date.now() - t} ms`);
+    mode = 'broken'; const c2 = await browser.newContext({ serviceWorkers: 'block' }), p2 = await c2.newPage();
+    await p2.goto(url);
+    check('A file that will not load shows a way to try again', await p2.waitForSelector('text=Try again', { timeout: 9000 }).then(() => true, () => false));
+    srv.closeAllConnections(); srv.close();
+  });
+
+  await sections.shift()(); // the first one times level building, so it runs alone
+  await Promise.all([0, 1, 2, 3].map(async () => { while (sections.length) await sections.shift()(); }));
   await browser.close();
   console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
   process.exit(failed ? 1 : 0);

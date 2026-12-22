@@ -32,9 +32,25 @@
   // Load scripts with a cache-busting stamp so a reload always gets the newest version.
   (function () {
     var v = Date.now();
-    function load(src, next) { var s = document.createElement('script'); s.src = src + '?v=' + v; s.onload = next; document.body.appendChild(s); }
+    // A file that fails is tried twice more. If it still won't come, or everything stalls, say so
+    // and offer a way to try again instead of leaving a blank screen.
+    function load(src, next, tries) {
+      var s = document.createElement('script'); s.src = src + '?v=' + v + (tries ? '.' + tries : ''); s.onload = next;
+      s.onerror = function () { s.remove(); if ((tries || 0) < 2) setTimeout(function () { load(src, next, (tries || 0) + 1); }, 700); else trouble(); };
+      document.body.appendChild(s);
+    }
+    var note = null, slow = setTimeout(trouble, 12000);
+    function trouble() {
+      if (note) return;
+      note = document.createElement('div'); note.setAttribute('role', 'alert');
+      note.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:#22140c;color:#f2dcc2;font:18px system-ui;text-align:center;z-index:9';
+      note.innerHTML = '<div style="font-size:26px;font-weight:700">The ants can\'t get through</div><div>The connection is slow or down.</div><button style="font:700 20px system-ui;padding:14px 28px;border:0;border-radius:14px;background:#2b7d27;color:#fff;min-height:44px">Try again</button>';
+      note.querySelector('button').onclick = function () { location.reload(); };
+      document.body.appendChild(note);
+    }
+    function ready() { clearTimeout(slow); if (note) note.remove(); }
     var files = ['levels.js', 'js/levelgen.js', 'js/state.js', 'js/render.js', 'js/screens.js', 'js/input.js'];
-    (function next(i) { if (i < files.length) load(files[i], function () { next(i + 1); }); })(0);
+    (function next(i) { if (i < files.length) load(files[i], function () { next(i + 1); }); else ready(); })(0);
     // offline support (not available when opened as a local file)
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(function () {});
   })();

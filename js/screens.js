@@ -248,7 +248,7 @@ function openLibrary() {
       ${starsHtml}
       ${tag ? `<div style="display:inline-block;margin-top:5px;padding:1px 8px;border-radius:9px;font:12px 'Lilita One',system-ui;background:${isCur ? '#f2dcc2' : tierCol[df.tier]};color:${isCur || df.tier === 1 ? '#22140c' : '#fff'}">${tag}</div>` : ''}`;
     card.prepend(c);
-    card.onclick = () => { close(); startLevel(L, !isCur); };
+    card.onclick = () => { close(); if (!isCur) startLevel(L, true); else if (replaying || state !== 'play') backToLevel(); };
     grid.appendChild(card);
   }
 }

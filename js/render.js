@@ -137,9 +137,9 @@ function drawAnt(a) {
 // The frame, blocks and stones only change when a crew digs, so they're drawn into a saved layer
 // and copied each frame, instead of redrawing up to 3,600 blocks 60 times a second.
 // Some phones (Safari, low on canvas memory) can hand back a layer that never shows up on
-// screen. Each time the layer is rebuilt we check one pixel, and if it didn't arrive we
-// go back to drawing the board directly every frame.
-let boardLayer = null, boardKey = '', layerOff = false;
+// screen. Once per level we check one pixel, and if it didn't arrive we go back to
+// drawing the board directly every frame. (Reading a pixel is slow, so never do it per block.)
+let boardLayer = null, boardKey = '', layerOff = false, layerSeen = 0;
 function layerArrived() {
   try {
     const x = Math.floor(cv.width / 2), y = Math.floor((oy + (lv.by + 20) * scale) * dpr);
@@ -168,7 +168,7 @@ function drawBoard() {
     } finally { ctx = main; }
   }
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(boardLayer, 0, 0);
-  if (fresh && !layerArrived()) { layerOff = true; boardLayer.width = boardLayer.height = 0; boardLayer = null; }
+  if (fresh && layerSeen !== lv.id && (layerSeen = lv.id) && !layerArrived()) { layerOff = true; boardLayer.width = boardLayer.height = 0; boardLayer = null; }
   ctx.restore();
   if (layerOff) { ctx.save(); drawBoardLayer(); ctx.restore(); }
   drawBoardLive();
@@ -898,10 +898,10 @@ function drawOverlay() {
   };
   if (dd) {
     big('Share', UI.amber, () => shareDaily(dd), true);
-    big(`Back to level ${savedLevel() % window.CC_LEVELS.count('adult') + 1}`, '#5dbb4c', () => startLevel(savedLevel()));
+    big(`Back to level ${savedLevel() % window.CC_LEVELS.count('adult') + 1}`, '#5dbb4c', backToLevel);
   } else if (win && replaying) {
     const cur = savedLevel();
-    big(`Back to level ${cur % window.CC_LEVELS.count(kid ? 'kid' : 'adult') + 1}`, '#5dbb4c', () => startLevel(cur));
+    big(`Back to level ${cur % window.CC_LEVELS.count(kid ? 'kid' : 'adult') + 1}`, '#5dbb4c', backToLevel);
     big('Open library', '#2f6fd0', openLibrary);
   } else if (win) { big('Next level', '#5dbb4c', () => startLevel(level + 1)); if (kid && winInfo) big('My stickers', '#a35cff', openStickers); }
   else {

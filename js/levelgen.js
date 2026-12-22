@@ -367,7 +367,7 @@ function buildLevel(L, pic) {
   const W = a.W, H = a.H, EW = W + 2, EH = H + 2;
   const cs = BOARD.size / Math.max(EW, EH);
   const lv = {
-    id: ++levelSeq, version: 0,
+    id: ++levelSeq, version: 0, kid,
     L, name: a.name, title: a.title, W, H, EW, EH, cs,
     bx: BOARD.x + (BOARD.size - EW * cs) / 2, by: BOARD.y + (BOARD.size - EH * cs) / 2,
     start: (EH - 1) * EW + (EW >> 1),
@@ -379,6 +379,7 @@ function buildLevel(L, pic) {
   // Hard and Super hard puzzles: tunnels to buried keys, and trick blocks.
   const tunnels = df && df.tier >= 1 ? addPuzzles(lv, df, rnd) : [];
   const MINT = pic ? 20 : kid ? 6 : 8; // the smallest tile allowed
+  lv.minTile = MINT;
   foldTinyColors(lv, MINT, new Set(tunnels.map(t => t.color).concat(lv.trickColor ? [lv.trickColor] : [])));
   if (lv.trickColor) lv.trickCount = lv.cells.filter(c => c === lv.trickColor).length;
   lv.total = lv.cells.filter(c => c !== null).length;
