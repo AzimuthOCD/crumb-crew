@@ -402,7 +402,9 @@ function buildLevel(at, pic) {
 
   // Peel the picture in a playable order to decide the tile sequence.
   const sim = { W, H, EW, EH, start: lv.start, cells: lv.cells.slice(), hp: new Map(lv.hp) };
-  const minC = easy ? 60 : kid ? 10 : df.minC, maxC = easy ? 140 : kid ? Math.min(24, 14 + Math.floor(L / 8)) : df.maxC;
+  let minC = easy ? 60 : kid ? 10 : df.minC, maxC = easy ? 140 : kid ? Math.min(24, 14 + Math.floor(L / 8)) : df.maxC;
+  // late Super hard with a small picture: smaller tiles, so there are still enough of them to jam you
+  if (df && df.tier === 2 && L >= 100 && lv.total < 700) { minC = MINT + 1; maxC = Math.max(14, Math.round(lv.total / 24)); }
   const chunks = [];
   let left = tripsLeft(sim);
   // Tunnels are dug first, in order from the edge in, so each one is a single front-row tile.
