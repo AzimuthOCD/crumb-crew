@@ -150,7 +150,7 @@ function describe() {
   if (lv.daily) return `Daily puzzle, ${lv.title}, Hard. Keys: 1 to 4 send a column's front tile; R restart; L library.`;
   if (lv.customId) return `Your level: ${lv.title}${kid ? ', kid mode' : ''}. Keys: 1 to 4 send a column's front tile; R restart; L library.`;
   return `${replaying ? 'Replay of level' : 'Level'} ${level % total + 1}: ${lv.title}${tier}${kid ? ', kid mode' : ''}. ` +
-    `Keys: 1 to 4 send a column's front tile, hold to see its blocks; 5 to 8 power-ups; R restart; L library; S sound; F speed.`;
+    `Keys: 1 to 4 send a column's front tile, hold to see its blocks; 5 to 8 power-ups; R restart; L library;${kid ? '' : ' C shop;'} S sound; F speed.`;
 }
 function setLabel() { cv.setAttribute('aria-label', 'PLAY ANTS! ' + describe()); }
 function buyExtra() {
@@ -188,10 +188,58 @@ let replaying = false, libraryOpen = false;
 let attempt = 1, saveT = 0, winInfo = null;
 // ---------- stars (your levels) and stickers (Owen's) ----------
 function loadJSON(k, d) { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch (e) { return d; } }
+// The first time this version runs, remember where you were: levels you'd already reached keep the
+// picture and layout you knew, and the new ones start after that.
+(() => {
+  let mix = loadJSON('crumbcrew.mix', null);
+  if (mix === null) {
+    let at = 0; try { at = parseInt(localStorage.getItem('crumbcrew.level') || '0', 10) || 0; } catch (e) { }
+    const s = loadJSON('crumbcrew.save', null);
+    mix = { from: s && s.level === at ? at + 1 : at };
+    try { localStorage.setItem('crumbcrew.mix', JSON.stringify(mix)); } catch (e) { }
+  }
+  window.CC_LEVELS.setOldBefore(mix.from || 0);
+})();
 function saveJSON(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
 let starMap = loadJSON('crumbcrew.stars', {});
 let stickers = new Set(loadJSON('crumbcrew.stickers', []));
 const PERFECT_BONUS = 15;
+// ---------- shop: things to spend coins on, just for looks ----------
+const SHOP = [
+  { kind: 'hat', title: 'Hats', note: 'Every ant wears it.', items: [
+    { id: '', name: 'No hat', price: 0 }, { id: 'cap', name: 'Ball cap', price: 75 }, { id: 'hard', name: 'Hard hat', price: 100 }, { id: 'party', name: 'Party hat', price: 100 },
+    { id: 'cowboy', name: 'Cowboy hat', price: 125 }, { id: 'santa', name: 'Santa hat', price: 150 }, { id: 'shako', name: 'Parade shako', price: 200 }, { id: 'crown', name: 'Crown', price: 300 }] },
+  { kind: 'ants', title: 'Nest ants', note: 'The three that hang around the nest. Crews keep their own colors.', items: [
+    { id: '', name: 'Honey', price: 0, colors: ['#d39a4a'] }, { id: 'fire', name: 'Fire ants', price: 75, colors: ['#e5482f'] }, { id: 'ocean', name: 'Ocean', price: 75, colors: ['#2f8fe8'] }, { id: 'mint', name: 'Mint', price: 75, colors: ['#4fd1a0'] },
+    { id: 'camo', name: 'Woodland', price: 125, colors: ['#6b7a3a', '#8a6a3f', '#4c5728'] }, { id: 'flag', name: 'Red, white and blue', price: 175, colors: ['#e5262f', '#f4f1ea', '#2f6fd0'] }, { id: 'neon', name: 'Neon', price: 200, colors: ['#ff4fa3', '#c6ff3f', '#3fe8ff'] }, { id: 'gold', name: 'Solid gold', price: 300, colors: ['#ffc21f'] }] },
+  { kind: 'theme', title: 'Nest', note: 'The dirt your colony lives in.', items: [
+    { id: '', name: 'Topsoil', price: 0, ui: { ...UI } },
+    { id: 'night', name: 'Night camp', price: 150, ui: { soil: '#1c2440', soilDeep: '#10162b', loam: '#2c3860', loamHi: '#3d4c7c', chamber: '#0a0e1d', nook: '#151c35' } },
+    { id: 'forest', name: 'Forest floor', price: 150, ui: { soil: '#20301f', soilDeep: '#121d12', loam: '#30472e', loamHi: '#42603f', chamber: '#0b130b', nook: '#182617' } },
+    { id: 'clay', name: 'Red clay', price: 150, ui: { soil: '#4a2018', soilDeep: '#2c110c', loam: '#663024', loamHi: '#824132', chamber: '#1e0a07', nook: '#381711' } },
+    { id: 'reef', name: 'Deep reef', price: 200, ui: { soil: '#12343a', soilDeep: '#0a2024', loam: '#1d4b53', loamHi: '#2b646e', chamber: '#061518', nook: '#0f2a2f' } },
+    { id: 'berry', name: 'Berry patch', price: 200, ui: { soil: '#38193a', soilDeep: '#210d23', loam: '#502854', loamHi: '#6a3a6e', chamber: '#160817', nook: '#2b132d' } },
+    { id: 'steel', name: 'Steel range', price: 250, ui: { soil: '#2a2e35', soilDeep: '#181b20', loam: '#3b414b', loamHi: '#505865', chamber: '#0f1114', nook: '#21252b' } }] }
+];
+const shop = Object.assign({ own: [], hat: '', ants: '', theme: '' }, loadJSON('crumbcrew.shop', {}));
+const shopItem = (kind, id) => { const items = SHOP.find(s => s.kind === kind).items; return items.find(i => i.id === id) || items[0]; };
+const owns = (kind, item) => !item.price || shop.own.includes(kind + ':' + item.id);
+function applyLook() {
+  Object.assign(UI, shopItem('theme', '').ui, shopItem('theme', shop.theme).ui);
+  document.documentElement.style.background = document.body.style.background = UI.soilDeep;
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = UI.soilDeep;
+  if (lv) lv.version = (lv.version || 0) + 1; // redraw the saved board layer
+}
+// Wear it, buying it first if need be. Returns how many coins short you are (0 means done).
+function chooseLook(kind, item) {
+  if (!owns(kind, item)) {
+    if (coins < item.price) return item.price - coins;
+    coins -= item.price; saveCoins(); shop.own.push(kind + ':' + item.id);
+  }
+  shop[kind] = item.id; saveJSON('crumbcrew.shop', shop); applyLook();
+  return 0;
+}
+applyLook();
 function scoreWin() {
   winInfo = null;
   if (lv.daily) { winInfo = { daily: finishDaily() }; return; }
@@ -263,6 +311,12 @@ function resetPlay() {
 function todayKey() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 function dailyState() { return loadJSON('crumbcrew.daily', { last: '', streak: 0, times: {} }); }
 function dailyDoneToday() { return dailyState().last === todayKey(); }
+// always a Hard puzzle, and the same picture for every player whatever level they're on
+function dailyLevel(L) {
+  const C = window.CC_LEVELS, was = C.oldBefore();
+  window.__tier = 1; C.setOldBefore(0);
+  try { return buildLevel(L); } finally { delete window.__tier; C.setOldBefore(was); }
+}
 function startDaily(retry, key) {
   parkLevel();
   const day = key || todayKey();
@@ -270,8 +324,7 @@ function startDaily(retry, key) {
   replaying = true;
   dropSave(sideKey());
   const L = hashStr('daily ' + day) % window.CC_LEVELS.count('adult');
-  window.__tier = 1; // always a Hard puzzle
-  try { lv = buildLevel(L); } finally { delete window.__tier; }
+  lv = dailyLevel(L);
   lv.daily = day;
   resetPlay();
   lv.dailyTime = 0; // seconds of actual play; pauses don't count

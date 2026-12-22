@@ -10,21 +10,26 @@ A little ant-hauling puzzle. Tap a numbered tile to send a crew of that color ou
 - Stars on your levels (3 = first try, no power-ups; first 3-star win pays 15 bonus coins). Owen collects a sticker for every picture he finishes.
 - Take a photo and play it: the camera button (big in kid mode, in the Library for everyone) turns a photo into a 60-block picture you can't lose.
 - Tap the level title to open the Library: every level you have beaten in that mode, ready to replay. Replays keep your progress and earn no coins.
-- **Owen** button: kid mode with its own 60 holiday, space, pup, snow and garden pictures, smaller tiles, no locks, and no lose screen (stuck crews walk back to the tray). Turning it off takes a two-digit addition problem.
+- **Kid mode** button: kid mode with its own 60 holiday, space, pup, snow and garden pictures, smaller tiles, no locks, and no lose screen (stuck crews walk back to the tray). Turning it off takes a single-digit addition problem.
 
-200 levels: Glocks, the Stealth Arms Platypus, an agent platypus, VMI, range gear, mental health, and azimuth/compass designs, each in several color and background variants. Designs live in `levels.js`.
+200 levels, 62 pictures: Glocks, the Stealth Arms Platypus, an agent platypus, VMI, range gear, mental health, the outdoors, and azimuth/compass designs, each in several color and background variants. Designs live in `levels.js`.
 
 Plain HTML + canvas, no build step. Open `index.html` or visit the GitHub Pages site.
 
 ## Playing
 - Tap a tile to send its crew; hold a tile to preview exactly which blocks it will dig. Undo a tap in the moment before the first ant leaves.
 - Swipe a slot tile down to send it home (25 coins). Clear 3 tiles in quick succession for a Rush.
-- As the colony hauls, another picture shows through underneath (your own photos if you have any).
+- When you win, the finished picture pops back in whole.
+- The Shop (tap your coins) sells hats, nest ant colors and nest themes. They're just for looks.
+- The daily puzzle, replays and photos never touch the level you're in the middle of.
 - Tap an ant by the nest to say hi. Owen can stick his stickers on a page in his sticker book.
 - Daily puzzle (Library): one Hard puzzle a day, timed, 25 coins and a streak.
 
 ## Code
-`levels.js` (picture designs), then `js/levelgen.js`, `js/state.js`, `js/render.js`, `js/screens.js`, `js/input.js`, loaded in that order. `sw.js` makes it work offline.
+`levels.js` (picture designs), then `js/deals.js`, `js/levelgen.js`, `js/state.js`, `js/render.js`, `js/screens.js`, `js/input.js`, loaded in that order. `sw.js` makes it work offline: it asks for the whole new version on every open and falls back to the saved one after 2 seconds.
+
+## Level layouts
+Each level can be dealt many ways. `npm run deals` has bots play them (one taps at random, one is careful, one plans ahead) and keeps the layout that fits that level's difficulty, but only if the planner wins it in the real game with 5 slots and no power-ups. It writes `js/deals.js` and `tests/plans.json`. Run it again after changing pictures, puzzles or difficulty; the tests fail if you forget. `npm run deals -- 40 60` redoes just levels 41 to 60.
 
 ## Tests
 `npm install && npx playwright install chromium && npm test`. GitHub Actions runs the same suite on every push.

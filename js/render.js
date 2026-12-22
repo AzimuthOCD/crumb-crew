@@ -91,6 +91,17 @@ function drawTileFace(x, y, s, hex, label, alpha) {
   ctx.restore();
 }
 
+// Hats, seen from above like the ants are, sitting just behind the eyes.
+function drawHat(id) {
+  const disc = (x, r, c, ry) => { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, 0, r, ry || r, 0, 0, Math.PI * 2); ctx.fill(); };
+  if (id === 'cap') { disc(5.6, 2.6, '#1f4a8e', 3); disc(2.8, 3.7, '#2f6fd0'); disc(2.8, 0.9, '#f4f1ea'); }
+  else if (id === 'hard') { disc(3, 4.6, '#c98a12', 4.2); disc(2.8, 3.7, '#ffd23f'); ctx.fillStyle = '#fff2a8'; ctx.fillRect(-0.6, -0.8, 6.8, 1.6); }
+  else if (id === 'party') { disc(2.8, 3.8, '#ff5f9e'); disc(2.8, 2.6, '#ffd23f'); disc(2.8, 1.5, '#2f9bff'); disc(2.8, 0.7, '#ffffff'); }
+  else if (id === 'cowboy') { disc(2.6, 4.2, '#7a4a2a', 5.8); disc(2.6, 3.4, '#a8683a', 2.7); ctx.fillStyle = '#5c3520'; ctx.fillRect(0.4, -0.5, 4.4, 1); }
+  else if (id === 'santa') { disc(3, 4.2, '#ffffff'); disc(2.8, 3.1, '#e0262f'); ctx.fillStyle = '#e0262f'; ctx.beginPath(); ctx.moveTo(2.5, -3); ctx.lineTo(-5, 0); ctx.lineTo(2.5, 3); ctx.fill(); disc(-5, 1.8, '#ffffff'); }
+  else if (id === 'shako') { disc(5.6, 2.2, '#111318', 3); disc(2.8, 3.9, '#23262e'); ctx.strokeStyle = '#f4f1ea'; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.arc(2.8, 0, 3.2, 0, 7); ctx.stroke(); disc(3.4, 1.7, '#ffd21f'); disc(1, 2.6, '#ae122a', 1.1); }
+  else if (id === 'crown') { ctx.fillStyle = '#ffc21f'; ctx.strokeStyle = '#a87a12'; ctx.lineWidth = 0.6; ctx.beginPath(); for (let i = 0; i < 14; i++) { const r = i % 2 ? 3 : 4.9, a = i * Math.PI / 7; ctx.lineTo(2.8 + Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill(); ctx.stroke(); disc(2.8, 1.9, '#e5262f'); }
+}
 function drawAnt(a) {
   const hex = a.color;
   ctx.save();
@@ -123,6 +134,7 @@ function drawAnt(a) {
   // antennae
   ctx.strokeStyle = shade(hex, -0.5);
   ctx.beginPath(); ctx.moveTo(6, -1); ctx.lineTo(9, -3.5); ctx.moveTo(6, 1); ctx.lineTo(9, 3.5); ctx.stroke();
+  if (shop.hat) drawHat(shop.hat);
   if (a.carry) {
     const bs = 7;
     if (a.chip) { ctx.fillStyle = '#6b6f76'; ctx.fillRect(4.5, -2.5, 5, 5); ctx.restore(); return; }
@@ -176,7 +188,7 @@ function drawBoard() {
 function drawBackground() {
   // soil, darkening with depth, edge to edge
   const bg = ctx.createLinearGradient(0, 0, 0, VH);
-  bg.addColorStop(0, UI.soil); bg.addColorStop(0.55, '#2a1b13'); bg.addColorStop(1, UI.soilDeep);
+  bg.addColorStop(0, UI.soil); bg.addColorStop(0.55, shade(UI.soil, -0.18)); bg.addColorStop(1, UI.soilDeep);
   ctx.fillStyle = bg;
   ctx.fillRect(-ox / scale, -oy / scale, cv.width / dpr / scale, cv.height / dpr / scale);
   // pebbles and grit
@@ -217,6 +229,24 @@ function drawBoardLayer() {
     ctx.strokeStyle = 'rgba(20,20,22,.8)'; ctx.lineWidth = 1;
     ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
     if (hp === 1) { ctx.beginPath(); ctx.moveTo(x + cs * 0.2, y + cs * 0.15); ctx.lineTo(x + cs * 0.5, y + cs * 0.5); ctx.lineTo(x + cs * 0.35, y + cs * 0.85); ctx.moveTo(x + cs * 0.5, y + cs * 0.5); ctx.lineTo(x + cs * 0.85, y + cs * 0.4); ctx.stroke(); }
+  }
+}
+// The finished picture, whole again. p runs 0 to 1: blocks pop back in from the bottom up.
+function drawWinPicture(p) {
+  const { cs, W, H, bx, by, pic } = lv;
+  if (!pic) return;
+  if (p < 1) for (let i = 0; i < pic.length; i++) {
+    if (!pic[i]) continue;
+    const x = i % W, y = (i / W) | 0, wait = ((H - 1 - y) / H) * 0.7 + ((x * 7 + y * 13) % 10) * 0.012;
+    const k = Math.min(1, (p - wait) / 0.16); if (k <= 0) continue;
+    const s = cs * (k < 1 ? k * (1.5 - 0.5 * k) : 1);
+    ctx.fillStyle = pic[i];
+    ctx.fillRect(bx + (x + 1.5) * cs - s / 2, by + (y + 1.5) * cs - s / 2, s + 0.4, s + 0.4);
+  } else for (let y = 0; y < H; y++) for (let x = 0; x < W;) {
+    const c = pic[y * W + x]; let n = 1;
+    while (x + n < W && pic[y * W + x + n] === c) n++;
+    if (c) { ctx.fillStyle = c; ctx.fillRect(bx + (x + 1) * cs, by + (y + 1) * cs, n * cs + 0.4, cs + (y < H - 1 ? 1 : 0)); }
+    x += n;
   }
 }
 function drawBoardLive() {
@@ -619,9 +649,14 @@ function drawHeader() {
   if (!kid) {
     ctx.font = `15px ${DISPLAY}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     ctx.fillStyle = UI.amber;
-    ctx.fillText(String(coins), VW - 14, 66);
-    drawCoin(VW - 22 - ctx.measureText(String(coins)).width, 65.5, 6);
+    const cw = ctx.measureText(String(coins)).width, sw = 72 + cw;
+    ctx.fillStyle = UI.loam; rrect(VW - 8 - sw, 55, sw, 21, 10.5); ctx.fill();
+    ctx.fillStyle = UI.amber;
+    ctx.fillText(String(coins), VW - 17, 66);
+    drawCoin(VW - 26 - cw, 65.5, 6);
+    ctx.fillStyle = UI.bone; ctx.fillText('Shop', VW - 36 - cw, 66);
     ctx.textAlign = 'center';
+    button(VW - 8 - sw, 53, sw + 8, 44, openShop);
   }
   button(VW - 62, top, 50, h, () => { if (autoFast) { autoFast = false; speed = 1; } else speed = speed === 2 ? 1 : 2; try { localStorage.setItem('crumbcrew.speed', String(speed)); } catch (e) { } });
 }
@@ -758,8 +793,9 @@ function drawIntro() {
 }
 
 function drawIdleAnts() {
-  const t = performance.now() / 1000;
+  const t = performance.now() / 1000, looks = shopItem('ants', shop.ants).colors;
   for (const a of idleAnts) {
+    a.color = looks[idleAnts.indexOf(a) % looks.length];
     const dance = state === 'win' && !reduceMotion;
     const saved = { y: a.y, ang: a.ang };
     if (dance) { a.y = saved.y - Math.abs(Math.sin(t * 8 + a.step)) * 6; a.ang = t * 4 + a.step; }
@@ -854,6 +890,7 @@ function drawOverlay() {
   ctx.fillStyle = 'rgba(15,9,6,.62)';
   ctx.fillRect(-ox / scale, -oy / scale, cv.width / dpr / scale, cv.height / dpr / scale);
   const win = state === 'win';
+  if (win) drawWinPicture(1); // above the dimming, so it stays bright
   const title = win ? (kid ? 'Great job, Owen!' : lv.daily ? 'Daily done!' : 'Picture hauled') : (kid ? 'Oops, stuck!' : 'Colony jammed');
   const dd = win && winInfo && winInfo.daily;
   const body = dd ? `Done in ${fmtTime(dd.secs)}.${dd.first ? ` +${dd.bonus} coins.` : ' Already counted today.'}${dd.streak > 1 ? ` ${dd.streak}-day streak!` : ''}` : win && lv.customId ? (kid ? `${lv.title} is all hauled away!` : `${lv.title} is all hauled away. Your own levels don't earn coins.`) : win && replaying ? `${lv.title} is all hauled away. Replays don't earn coins.` : win ? (earned ? `${lv.title} is all hauled away. You earned ${earned} coins and have ${coins}.` : `${lv.title} is all hauled away.`) : (kid ? 'Let\'s try that one again.' : 'Every slot is waiting on a color no crew can reach yet.' + (!extraOpen && coins < EXTRA_PRICE ? ` The extra slot costs ${EXTRA_PRICE} coins and you have ${coins}.` : ''));
@@ -863,15 +900,15 @@ function drawOverlay() {
   ctx.font = `500 15px ${TEXT}`;
   const lines = wrapText(fullBody, w - 56);
   // extra room on a win: three stars, or Owen's new sticker
-  const head = win && winInfo ? (winInfo.sticker ? 150 : winInfo.stars ? 52 : 0) : 0;
+  const head = win && winInfo ? (winInfo.sticker ? 98 : winInfo.stars ? 52 : 0) : 0;
   const starNote = win && winInfo && winInfo.stars ? (winInfo.stars === 3 ? (winInfo.bonus ? `Perfect! First try with no power-ups: +${winInfo.bonus} bonus coins.` : 'Perfect: first try, no power-ups.') : `For 3 stars: ${[winInfo.usedAny && 'no power-ups', !winInfo.firstTry && 'win on the first try'].filter(Boolean).join(' and ')}.`) : '';
   const noteLines = starNote ? wrapText(starNote, w - 56) : [];
   const h = head + 84 + (lines.length + noteLines.length) * 21 + 18 + nBtn * 64 + (kid && win && winInfo && !replaying ? 64 : 0);
-  const y = Math.max(90, 236 - head / 2);
+  const y = win ? Math.min(BOARD.y + BOARD.size + 12, VH - 8 - h) : Math.max(90, 236 - head / 2);
   panel(x, y, w, h);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   if (head && winInfo.sticker) {
-    drawSticker(winInfo.sticker, VW / 2, y + 82, 104, reduceMotion ? -0.06 : -0.06 + Math.sin(performance.now() / 500) * 0.03);
+    drawSticker(winInfo.sticker, VW / 2, y + 60, 72, reduceMotion ? -0.06 : -0.06 + Math.sin(performance.now() / 500) * 0.03);
     if (winInfo.isNew) { ctx.fillStyle = UI.amber; rrect(VW / 2 + 30, y + 16, 92, 24, 12); ctx.fill(); numText('New sticker!', VW / 2 + 76, y + 28.5, 13, UI.ink); }
   } else if (head) {
     for (let i = 0; i < 3; i++) drawStar(VW / 2 + (i - 1) * 46, y + 36 + (i === 1 ? -4 : 0), i === 1 ? 20 : 17, i < winInfo.stars);
@@ -968,6 +1005,7 @@ function render() {
   ctx.globalAlpha = 1; ctx.fillStyle = UI.soilDeep; ctx.fillRect(0, 0, cv.width, cv.height);
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
   drawBoard(); // background + picture, from the saved layer
+  if (state === 'play' && winT > 0) drawWinPicture(reduceMotion ? 1 : winT / 1.15);
   drawHeader();
   drawGallery();
   drawHole();

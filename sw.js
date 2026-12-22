@@ -4,7 +4,7 @@
 // away, and the new one is saved for next time.
 // Fonts: saved copy first, since they never change.
 const CACHE = 'playants-v3', FONTS = 'playants-fonts', WAIT = 2000;
-const SITE = ['index.html', 'levels.js', 'js/levelgen.js', 'js/state.js', 'js/render.js', 'js/screens.js', 'js/input.js', 'manifest.webmanifest'];
+const SITE = ['index.html', 'levels.js', 'js/deals.js', 'js/levelgen.js', 'js/state.js', 'js/render.js', 'js/screens.js', 'js/input.js', 'manifest.webmanifest'];
 const ICONS = ['icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-32.png'];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 

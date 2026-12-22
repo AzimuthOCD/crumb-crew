@@ -1,5 +1,5 @@
 'use strict';
-const GAME_FILES = ['js/levelgen.js', 'js/state.js', 'js/render.js', 'js/screens.js', 'js/input.js'];
+const GAME_FILES = ['js/deals.js', 'js/levelgen.js', 'js/state.js', 'js/render.js', 'js/screens.js', 'js/input.js'];
 // PLAY ANTS!: send ant crews to haul a pixel picture away, one color at a time.
 // Canvas setup, layout, pathfinding, puzzles, solvability check, and level building.
 // Loaded in order after levels.js: levelgen, state, render, screens, input (they share one global scope).
@@ -361,20 +361,35 @@ function makeSolvable(lv) {
 
 // ---------- level generation ----------
 let tileId = 1, levelSeq = 0;
-function buildLevel(L, pic) {
-  const rnd = mulberry32(L * 7919 + 13 + (kid ? 777777 : 0));
+// Each level's layout number was picked by bots (tools/deals.js): every layout can be won with 5
+// slots and no power-ups, and how forgiving it is follows the level's difficulty. 0 is the plain deal.
+function dealSeed(L) {
+  if (window.__deal != null) return window.__deal;
+  const D = window.CC_DEALS;
+  if (!D || window.CC_LEVELS.isOld(L)) return 0;
+  return (window.__tier === 1 ? D.daily : D.levels)[L] || 0;
+}
+// after the last adult level the list starts over
+const picIndex = L => kid ? L : L % window.CC_LEVELS.count('adult');
+function buildLevel(at, pic) {
+  const L = picIndex(at);
+  let rnd = mulberry32(L * 7919 + 13 + (kid ? 777777 : 0));
   const a = pic || window.CC_LEVELS.makeLevel(L, rnd, kid ? 'kid' : 'adult');
   const W = a.W, H = a.H, EW = W + 2, EH = H + 2;
   const cs = BOARD.size / Math.max(EW, EH);
   const lv = {
     id: ++levelSeq, version: 0, kid,
-    L, name: a.name, title: a.title, W, H, EW, EH, cs,
+    L: at, name: a.name, title: a.title, W, H, EW, EH, cs,
     bx: BOARD.x + (BOARD.size - EW * cs) / 2, by: BOARD.y + (BOARD.size - EH * cs) / 2,
     start: (EH - 1) * EW + (EW >> 1),
+    pic: a.g, // the clean picture, shown whole again when you win
     cells: a.g.slice(), keys: new Map(), hp: new Map(), total: a.g.filter(c => c !== null).length
   };
   const easy = !!pic; // photo levels: no puzzles, no scramble, big tiles, can't be lost
   const df = kid || easy ? null : window.CC_LEVELS.difficulty(L);
+
+  const deal = df ? dealSeed(L) : 0;
+  if (deal) rnd = mulberry32(L * 7919 + 13 + deal * 104729);
 
   // Hard and Super hard puzzles: tunnels to buried keys, and trick blocks.
   const tunnels = df && df.tier >= 1 ? addPuzzles(lv, df, rnd) : [];
@@ -438,7 +453,7 @@ function buildLevel(L, pic) {
   // Adult levels: scramble the order so the front of the tray isn't always what's reachable.
   // The scramble window grows with the level, which is what makes later levels losable.
   if (df) {
-    const d = window.__disorder != null ? window.__disorder : df.disorder;
+    const d = window.__disorder != null ? window.__disorder : df.disorder + 6 * (deal % 3); // layouts come in three degrees of shuffle
     for (let i = forced; i < chunks.length; i++) {
       const j = i + Math.floor(rnd() * (d + 1));
       if (j < chunks.length) { const t = chunks[i]; chunks[i] = chunks[j]; chunks[j] = t; }
@@ -452,7 +467,9 @@ function buildLevel(L, pic) {
   const cols = [[], [], [], []];
   const chunkRow = [];
   for (let i = 0; i < chunks.length; i += 4) {
-    const order = [0, 1, 2, 3].sort(() => rnd() - 0.5);
+    // a plain shuffle: sorting by a random comparison comes out differently from one browser to the next
+    const order = [0, 1, 2, 3];
+    for (let k = 3; k > 0; k--) { const j = Math.floor(rnd() * (k + 1)), t = order[k]; order[k] = order[j]; order[j] = t; }
     for (let k = 0; k < 4 && i + k < chunks.length; k++) {
       const ch = chunks[i + k];
       cols[order[k]].push({ id: tileId++, color: ch.color, total: ch.total, gid: 0, lock: null, col: order[k], ry: cols[order[k]].length + 2 });

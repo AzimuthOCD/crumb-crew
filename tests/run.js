@@ -132,7 +132,7 @@ const BOT = `
       for (let L = 10; L < 200; L++) {
         g.startLevel(L);
         const front = g.lv.cols.map(c => c[0]);
-        const t = front.find(f => f && !f.lock && !f.gid && g.accessible(f) && g.lv.cols.some(c => c.slice(2).some(x => x.color === f.color && !x.lock)) && front.filter(x => x && x.color === f.color).length === 1);
+        const t = front.find(f => f && !f.lock && !f.gid && g.accessible(f) && g.lv.cols.some(c => c.slice(2).some(x => x.color === f.color && !x.lock)) && front.filter(x => x && x.color === f.color).length === 1 && !(g.lv.cols[f.col][1] && g.lv.cols[f.col][1].color === f.color)); // same color behind it would rightly merge
         if (!t) continue;
         g.takeTile(t); for (let k = 0; k < 8; k++) g.update(0.03);
         const i = g.slots.findIndex(s => s && s.color === t.color), left = g.slots[i].total - g.slots[i].sent;
@@ -309,6 +309,82 @@ const BOT = `
     srv.closeAllConnections(); srv.close();
   });
 
+
+  // 13. Every layout in js/deals.js can be won: play its known winning line in the real game, 5 slots, no power-ups.
+  const plans = JSON.parse(fs.readFileSync(path.join(__dirname, 'plans.json')));
+  const unwon = []; let played = 0, shards = 4;
+  for (let sh = 0; sh < 4; sh++) section(async () => {
+    const p = await require('../tools/deals.js').gamePage(browser);
+    const r = await p.evaluate(([plans, sh]) => {
+      const bad = []; let n = 0;
+      for (const kind of ['levels', 'daily']) for (let L = sh; L < 200; L += 4) {
+        if (kind === 'daily') window.__tier = 1; else delete window.__tier;
+        n++; if (!plans[kind][L] || !replay(L, plans[kind][L]) || extraOpen || slotCount() !== 5) bad.push(`${kind} ${L + 1}`);
+      }
+      return { bad, n };
+    }, [plans, sh]);
+    unwon.push(...r.bad); played += r.n;
+    if (!--shards) check('Every level and daily layout is winnable with 5 slots and no power-ups', played === 400 && !unwon.length, unwon.length ? unwon.slice(0, 6).join(', ') + ' (rerun npm run deals)' : `${played} played to a win`);
+    await p.close();
+  });
+
+  // Dealing has to come out the same every time and in every browser, so no sorting by random numbers.
+  section(async () => {
+    const src = ['levels.js', 'js/levelgen.js'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n');
+    const { p } = await freshPage(browser);
+    const n = await p.evaluate(() => { const s = new Set(); for (let i = 0; i < 150; i++) s.add(JSON.stringify(buildLevel(44).cols.map(c => c.map(t => [t.color, t.total, t.gid, t.lock])))); return s.size; });
+    check('A level always deals the same way', n === 1 && !/sort\([^)]*\)?\s*=>\s*(rnd|Math\.random)/.test(src), `${n} layout(s) in 150 builds`);
+  });
+
+  // 14. Pictures, colors, shop and the picture at the end.
+  section(async () => {
+    const { p, errors } = await freshPage(browser, { storage: { 'crumbcrew.coins': '200' } });
+    const r = await p.evaluate(() => {
+      const C = window.CC_LEVELS, out = {}, last = {}; let gap = 9, repeat = 999;
+      for (let L = 0; L < 200; L++) {
+        const a = C.makeLevel(L, mulberry32(L * 7919 + 13), 'adult'), cs = [...new Set(a.g.filter(Boolean))];
+        for (let i = 0; i < cs.length; i++) for (let j = 0; j < i; j++) gap = Math.min(gap, C.colorGap(cs[i], cs[j]));
+        if (a.title in last) repeat = Math.min(repeat, L - last[a.title]);
+        last[a.title] = L;
+      }
+      out.colors = gap; out.designs = Object.keys(last).length; out.repeat = repeat;
+      openShop();
+      const tap = id => document.querySelector(`#shop [data-item="${id}"]`).click();
+      tap('hat:crown'); out.tooDear = shop.hat === '' && coins === 200;
+      tap('hat:cap'); tap('theme:forest'); out.bought = shop.hat === 'cap' && coins === 125 && shop.theme === '';
+      tap('hat:'); tap('hat:cap'); out.ownedIsFree = coins === 125 && JSON.parse(localStorage.getItem('crumbcrew.shop')).hat === 'cap';
+      document.querySelector('#shopClose').click(); out.closed = !libraryOpen;
+      startLevel(0); coach = null; pendingCards = []; tut = null;
+      for (const c of lv.cols) c.length = 0;
+      lv.cells.fill(null); lv.keys.clear(); lv.remaining = 0; winT = 1.39;
+      for (let i = 0; i < 3; i++) update(0.03);
+      confetti = []; frame = () => { }; render();
+      let hit = 0, all = 0;
+      for (let i = 0; i < lv.pic.length; i += 7) {
+        if (!lv.pic[i]) continue;
+        const x = lv.bx + (i % lv.W + 1.5) * lv.cs, y = lv.by + ((i / lv.W | 0) + 1.5) * lv.cs, d = ctx.getImageData((ox + x * scale) * dpr, (oy + y * scale) * dpr, 1, 1).data, w = hexToRgb(lv.pic[i]);
+        all++; if (Math.hypot(d[0] - w[0], d[1] - w[1], d[2] - w[2]) < 6) hit++;
+      }
+      out.picture = state === 'win' && hit / all > 0.98 ? true : `${state} ${hit}/${all}`;
+      return out;
+    });
+    check('Colors in a level are never close look-alikes', r.colors >= 0.07, r.colors.toFixed(3));
+    check('60+ pictures, none back within 30 levels', r.designs >= 60 && r.repeat >= 30, `${r.designs}, ${r.repeat} apart`);
+    for (const k of ['tooDear', 'bought', 'ownedIsFree', 'closed']) check('Shop: ' + k, r[k] === true);
+    check('The finished picture shows whole when you win', r.picture === true, r.picture === true ? '' : r.picture);
+    check('No page errors in shop and win checks', !errors.length, errors[0]);
+    await p.evaluate(() => openShop());
+    await p.addScriptTag({ path: require.resolve('axe-core') });
+    const bad = await p.evaluate(async () => (await axe.run()).violations.filter(v => ['serious', 'critical'].includes(v.impact)).map(v => v.id));
+    check('Accessibility scan: Shop', !bad.length, bad.join(', '));
+  });
+
+  // 15. Someone already at level 58 keeps the levels they know; the new pictures start after that.
+  section(async () => {
+    const { p } = await freshPage(browser, { storage: { 'crumbcrew.level': '57' } });
+    const r = await p.evaluate(() => { const C = window.CC_LEVELS, t = L => C.makeLevel(L, mulberry32(L * 7919 + 13), 'adult').title; return { from: C.oldBefore(), old: [36, 56].map(L => C.isOld(L)).join(), next: C.isOld(57), saved: JSON.parse(localStorage.getItem('crumbcrew.mix')).from, t: t(36) !== (C.setOldBefore(0), t(36)) }; });
+    check('Beaten levels keep their old pictures after an update', r.from === 57 && r.old === 'true,true' && !r.next && r.saved === 57 && r.t, JSON.stringify(r));
+  });
   await sections.shift()(); // the first one times level building, so it runs alone
   await Promise.all([0, 1, 2, 3].map(async () => { while (sections.length) await sections.shift()(); }));
   await browser.close();

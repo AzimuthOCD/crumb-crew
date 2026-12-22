@@ -168,6 +168,74 @@ function openStickers() {
 }
 
 // ---------- library: browse and replay past levels ----------
+// ---------- shop ----------
+function shopPreview(kind, item) {
+  const c = document.createElement('canvas'), was = ctx, hat = shop.hat;
+  c.width = 168; c.height = 108; c.setAttribute('aria-hidden', 'true');
+  c.style.cssText = 'width:100%;aspect-ratio:168/108;display:block;border-radius:8px;background:' + (kind === 'theme' ? item.ui.soil : '#26180f');
+  const ant = (color, x, y, s) => { ctx.save(); ctx.translate(x, y); const as = Math.max(0.8, Math.min(1.25, lv.cs / 16.4 * 1.15)); ctx.scale(s / as, s / as); drawAnt({ x: 0, y: 0, ang: -0.5, step: 1, color }); ctx.restore(); };
+  ctx = c.getContext('2d');
+  try {
+    if (kind === 'hat') { shop.hat = item.id; ant('#d39a4a', 78, 60, 5); }
+    else if (kind === 'ants') { shop.hat = ''; for (let i = 0; i < 3; i++) ant(item.colors[i % item.colors.length], 34 + i * 50, 56 + (i % 2) * 14 - 7, 2.3); }
+    else {
+      const u = item.ui, r = (col, x, y, w, h) => { ctx.fillStyle = col; rrect(x, y, w, h, 10); ctx.fill(); };
+      r(u.loam, 14, 12, 140, 46); r(u.chamber, 22, 20, 124, 30); for (let i = 0; i < 4; i++) { r(u.soilDeep, 18 + i * 34, 70, 28, 28); r(u.loamHi, 18 + i * 34, 66, 28, 28); }
+    }
+  } finally { ctx = was; shop.hat = hat; }
+  return c;
+}
+function openShop() {
+  if (kid || document.getElementById('shop')) return;
+  libraryOpen = true; // pauses the game
+  const d = document.createElement('div');
+  d.id = 'shop';
+  d.style.cssText = 'position:fixed;inset:0;z-index:8;background:rgba(15,9,6,.94);display:flex;flex-direction:column;align-items:center;font:15px system-ui,-apple-system,sans-serif;color:#f2dcc2;padding-top:env(safe-area-inset-top)';
+  d.innerHTML = `
+    <div style="width:min(420px,100%);box-sizing:border-box;padding:14px 16px 10px;display:flex;align-items:center;gap:12px">
+      <div style="flex:1"><div style="font:28px 'Lilita One',system-ui">Shop</div>
+        <div id="shopCoins" role="status" style="margin-top:4px;font:15px 'Lilita One',system-ui;color:#ffb547"></div></div>
+      <button id="shopClose" style="border:0;border-radius:13px;background:#4a3122;box-shadow:0 3px 0 #1f140d;color:#f2dcc2;font:600 15px system-ui;padding:12px 16px;min-height:44px">Close</button>
+    </div>
+    <div tabindex="0" role="group" aria-label="Things to buy" style="flex:1;min-height:0;width:100%;overflow-y:auto;-webkit-overflow-scrolling:touch">
+      <div id="shopList" style="width:min(420px,100%);margin:0 auto;box-sizing:border-box;padding:0 16px calc(24px + env(safe-area-inset-bottom))"></div>
+    </div>`;
+  document.body.appendChild(d);
+  const close = () => { d.remove(); libraryOpen = false; cv.focus(); };
+  d.querySelector('#shopClose').onclick = close;
+  makeDialog(d, 'Shop', close);
+  const purse = d.querySelector('#shopCoins'), list = d.querySelector('#shopList'), paints = [];
+  const paint = msg => { purse.textContent = msg || `You have ${coins} coins`; paints.forEach(f => f()); };
+  for (const s of SHOP) {
+    list.insertAdjacentHTML('beforeend', `<h2 style="font:20px 'Lilita One',system-ui;margin:18px 0 2px">${s.title}</h2><div style="font-size:13px;color:rgba(242,220,194,.75);margin-bottom:10px">${s.note}</div>`);
+    const grid = document.createElement('div');
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px';
+    for (const item of s.items) {
+      const b = document.createElement('button');
+      b.dataset.item = s.kind + ':' + item.id;
+      b.style.cssText = 'min-width:0;border:2px solid #5f402d;border-radius:16px;background:#2a1b13;padding:8px 6px 10px;color:#f2dcc2;text-align:center;font:inherit;cursor:pointer;min-height:44px;display:flex;flex-direction:column;align-items:center';
+      b.append(shopPreview(s.kind, item));
+      b.insertAdjacentHTML('beforeend', `<div style="font:15px/1.15 'Lilita One',system-ui;margin:7px 0 6px;flex:1">${item.name}</div><div style="padding:2px 9px;border-radius:9px;font:13px 'Lilita One',system-ui"></div>`);
+      const tag = b.lastChild;
+      paints.push(() => {
+        const on = shop[s.kind] === item.id, own = owns(s.kind, item), can = coins >= item.price;
+        b.setAttribute('aria-pressed', String(on)); b.style.borderColor = on ? '#ffb547' : '#5f402d';
+        tag.textContent = on ? 'Using' : own ? 'Use' : `${item.price} coins`;
+        tag.style.background = on ? '#ffb547' : own ? '#2b7d27' : can ? '#f2dcc2' : 'transparent';
+        tag.style.color = on || (can && !own) ? '#22140c' : own ? '#fff' : 'rgba(242,220,194,.75)';
+      });
+      b.onclick = () => {
+        const had = owns(s.kind, item), short = chooseLook(s.kind, item);
+        if (!short && !had) pop(true);
+        paint(short ? `${item.name} needs ${short} more coins` : had ? '' : `${item.name} is yours. ${coins} coins left`);
+      };
+      grid.append(b);
+    }
+    list.append(grid);
+  }
+  paint();
+}
+
 function openLibrary() {
   if (document.getElementById('library')) return;
   libraryOpen = true;
@@ -184,7 +252,8 @@ function openLibrary() {
         ${kid ? `<button id="libStickers" style="margin:8px 8px 0 0;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;background:linear-gradient(135deg,#2f9bff,#a35cff,#ff7eb6);color:#fff;font:16px 'Lilita One',system-ui;padding:10px 14px;min-height:44px">Sticker book</button>` : `<div style="margin-top:6px;font:15px 'Lilita One',system-ui;color:#ffb547">★ ${Object.values(starMap).reduce((a, b) => a + b, 0)} of ${total * 3} stars</div>`}
         ${kid ? '' : `<button id="libDaily" style="margin:8px 8px 0 0;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;background:#d33a2f;color:#fff;font:16px 'Lilita One',system-ui;padding:10px 14px;min-height:44px">${dailyDoneToday() ? 'Daily puzzle ✓' : 'Daily puzzle'}${dailyState().streak > 1 ? ' · ' + dailyState().streak + '-day streak' : ''}</button>`}
         <button id="libMake" aria-label="Take a photo and play it" style="margin:8px 8px 0 0;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;background:#2b7d27;color:#fff;font:16px 'Lilita One',system-ui;padding:6px 14px;min-height:44px;display:inline-flex;align-items:center;gap:8px"><svg width="30" height="24" viewBox="0 0 30 24" aria-hidden="true"><rect x="1" y="5" width="28" height="18" rx="4" fill="#fff"/><rect x="10" y="1" width="10" height="6" rx="2" fill="#fff"/><circle cx="15" cy="14" r="6" fill="#2b7d27"/><circle cx="15" cy="14" r="3.4" fill="#fff"/></svg>Photo</button>
-        <button id="libAssist" style="margin-top:8px;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;font:600 13px system-ui;padding:10px 12px;min-height:44px"></button>
+        <button id="libAssist" style="margin:8px 8px 0 0;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;font:600 13px system-ui;padding:10px 12px;min-height:44px"></button>
+        ${kid ? '' : `<button id="libShop" style="margin-top:8px;border:0;border-radius:13px;box-shadow:0 3px 0 #1f140d;background:#ffb547;color:#22140c;font:16px 'Lilita One',system-ui;padding:10px 14px;min-height:44px">Shop</button>`}
         <div style="color:rgba(242,220,194,.72);font-size:13px;margin-top:8px">${cur === 0 ? 'Beat a level and it shows up here.' : `Tap a picture to replay it. You've beaten ${Math.min(cur, total)} of ${total}.`}</div>
       </div>
       <button id="libClose" style="border:0;border-radius:13px;background:#4a3122;box-shadow:0 3px 0 #1f140d;color:#f2dcc2;font:600 15px system-ui;padding:12px 16px;min-height:44px">Close</button>
@@ -198,6 +267,7 @@ function openLibrary() {
   makeDialog(d, kid ? "Owen's library" : 'Library', close);
   if (kid) d.querySelector('#libStickers').onclick = () => { close(); openStickers(); };
   d.querySelector('#libMake').onclick = () => { close(); openCamera(); };
+  if (!kid) d.querySelector('#libShop').onclick = () => { close(); openShop(); };
   if (!kid) d.querySelector('#libDaily').onclick = () => { close(); startDaily(); };
   // your own levels first
   const grid = d.querySelector('#libGrid');
@@ -231,7 +301,7 @@ function openLibrary() {
   for (let L = Math.min(cur, total - 1); L >= 0; L--) {
     const isCur = L === cur;
     const df = kid ? { tier: 0, name: '' } : window.CC_LEVELS.difficulty(L);
-    const pic = window.CC_LEVELS.makeLevel(L, mulberry32(L * 7919 + 13 + (kid ? 777777 : 0)), set);
+    const at = picIndex(L), pic = window.CC_LEVELS.makeLevel(at, mulberry32(at * 7919 + 13 + (kid ? 777777 : 0)), set);
     const card = document.createElement('button');
     card.style.cssText = `min-width:0;border:2px solid ${isCur ? '#f2dcc2' : tierCol[df.tier]};border-radius:16px;background:#2a1b13;padding:8px 8px 10px;color:#f2dcc2;text-align:center;font:inherit;cursor:pointer;min-height:44px`;
     const c = document.createElement('canvas');

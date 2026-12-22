@@ -38,7 +38,7 @@ cv.addEventListener('pointerdown', e => {
 // ---------- keyboard ----------
 function liveCols() { return [0, 1, 2, 3].filter(c => lv.cols[c].length).sort((a, b) => colX[a] - colX[b]); }
 window.addEventListener('keydown', e => {
-  if (document.getElementById('library') || document.getElementById('diag')) return; // dialogs handle their own keys
+  if (document.getElementById('library') || document.getElementById('diag') || document.getElementById('shop')) return; // dialogs handle their own keys
   const k = e.key;
   if (gate) {
     if (/^[0-9]$/.test(k) && gate.input.length < 3) gate.input += k;
@@ -74,6 +74,7 @@ window.addEventListener('keydown', e => {
   else if (k === 'u' || k === 'U' || (k === 'z' && (e.ctrlKey || e.metaKey))) doUndo();
   else if (k === 'r' || k === 'R') restartCurrent();
   else if (k === 'l' || k === 'L') openLibrary();
+  else if ((k === 'c' || k === 'C') && !kid) openShop();
   else if (k === 's' || k === 'S') { fxOn = !fxOn; try { localStorage.setItem('crumbcrew.fx', fxOn ? '1' : '0'); } catch (err) { } announce(fxOn ? 'Sound on' : 'Sound off'); }
   else if (k === 'f' || k === 'F') { if (autoFast) { autoFast = false; speed = 1; } else speed = speed === 2 ? 1 : 2; announce(curSpeed() === 2 ? 'Double speed' : 'Normal speed'); }
   else if (k === 'k' || k === 'K') { if (kid) newGate(); else setKid(true); }
